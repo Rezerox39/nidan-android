@@ -36,17 +36,20 @@ class AiBackendTest {
 
     @Test
     fun queryEngineChainsPriorStageContext() {
-        val intake = ParsedIntakeTriage(
-            chiefComplaintSummary = "Acute febrile URI with cough",
-            immediateRedFlags = listOf("Check chest indrawing")
+        val workup = ParsedWorkup(
+            questions = listOf(
+                QuestionItem(id = "q1", en = "Fast breathing?", triState = "YES", asked = true),
+                QuestionItem(id = "q2", en = "Chest indrawing?", triState = "NO", asked = true)
+            )
         )
-        val workup = QueryTemplateEngine.buildQuery(
-            stage = NidanStage.WORKUP,
+        val dxQuery = QueryTemplateEngine.buildQuery(
+            stage = NidanStage.DIAGNOSIS,
             patient = samplePatient,
-            intakeResult = intake
+            workupResult = workup
         )
-        assertTrue(workup.scrubbedQuery.contains("Acute febrile URI with cough"))
-        assertTrue(workup.scrubbedQuery.contains("QUESTIONS_EN:"))
+        assertTrue(dxQuery.scrubbedQuery.contains("Fast breathing? = YES"))
+        assertTrue(dxQuery.scrubbedQuery.contains("Chest indrawing? = NO"))
+        assertTrue(dxQuery.scrubbedQuery.contains("PRIMARY_DX:"))
     }
 
     @Test
