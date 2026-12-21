@@ -40,6 +40,8 @@ object AiModeResponseParser {
 
     private fun canonicalHeading(raw: String): String? {
         val k = raw.trim().uppercase(Locale.ROOT)
+            .replace("'", "")
+            .replace("’", "")
             .replace(Regex("[^A-Z0-9_ ]"), " ")
             .replace(Regex("\\s+"), "_")
             .trim('_')
