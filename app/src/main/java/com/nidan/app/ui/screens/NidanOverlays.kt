@@ -33,13 +33,13 @@ import java.util.Locale
 @Composable
 fun StatusPill(status: SearchStatus, modifier: Modifier = Modifier) {
     val (color, label) = when (status) {
-        SearchStatus.IDLE -> NidanTokens.TextSecondary to "Idle"
+        SearchStatus.IDLE -> NidanTokens.TextSecondary to "Ready"
         SearchStatus.QUEUED -> NidanTokens.Info to "Queued"
-        SearchStatus.LOADING -> NidanTokens.Accent to "Searching"
-        SearchStatus.EXTRACTING -> NidanTokens.Accent to "Grabbing"
+        SearchStatus.LOADING -> NidanTokens.Accent to "Analyzing"
+        SearchStatus.EXTRACTING -> NidanTokens.Accent to "Refining"
         SearchStatus.NEEDS_USER_ACTION -> NidanTokens.Warning to "Sign-in"
-        SearchStatus.PARSED -> NidanTokens.Success to "Synced"
-        SearchStatus.ERROR -> NidanTokens.Danger to "Error"
+        SearchStatus.PARSED -> NidanTokens.Success to "Complete"
+        SearchStatus.ERROR -> NidanTokens.Danger to "Offline"
     }
     Row(
         modifier = modifier

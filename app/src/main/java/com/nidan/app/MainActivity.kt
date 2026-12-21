@@ -210,6 +210,13 @@ fun NidanApp() {
     fun launchQueryForStage(stage: NidanStage, customFollowUp: String = "", openBrowser: Boolean = false) {
         val nextSeq = caseSeq + 1L
         caseSeq = nextSeq
+        // Clear old result on the target page immediately so stale text is never shown
+        when (stage) {
+            NidanStage.WORKUP -> workupResult = null
+            NidanStage.DIAGNOSIS -> diagnosisResult = null
+            NidanStage.TREATMENT_RX -> rxResult = null
+            else -> {}
+        }
         val built = QueryTemplateEngine.buildQuery(
             stage = stage,
             patient = patient,
@@ -230,7 +237,7 @@ fun NidanApp() {
                 url = built.url,
                 status = SearchStatus.QUEUED,
                 responseChars = 0,
-                snippet = "Auto-searching in background…"
+                snippet = "Processing request…"
             )
         ) + debugEntries).take(40)
         webViewHolder.startSearch(stage, built.url, nextSeq)
@@ -647,7 +654,7 @@ fun NidanApp() {
                         Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
                     }
                     Column(Modifier.weight(1f)) {
-                        Text("Google AI Mode", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Clinical Browser", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(statusBannerText, color = NidanTokens.TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
@@ -655,7 +662,7 @@ fun NidanApp() {
                         colors = ButtonDefaults.buttonColors(containerColor = NidanTokens.Accent, contentColor = Color.Black),
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) { Text("Grab", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                    ) { Text("Capture", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
             AndroidView(
@@ -968,7 +975,7 @@ private fun IntakeTab(
     if (intakeResult != null || intakeStatus != SearchStatus.IDLE) {
         GlassCard(tier = GlassTier.THIN) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("1st Search · Triage", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Initial Assessment", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 StatusPill(intakeStatus)
             }
             if (intakeResult != null) {
@@ -1038,7 +1045,13 @@ private fun WorkupTab(
 
     if (workupResult == null) {
         GlassCard(tier = GlassTier.STATIC) {
-            Text("Waiting for background grab…", color = NidanTokens.TextSecondary, fontSize = 13.sp)
+            Text(
+                if (status == SearchStatus.LOADING || status == SearchStatus.EXTRACTING || status == SearchStatus.QUEUED)
+                    "Preparing clinical workup…"
+                else "Tap Analyze & Workup to generate targeted questions and exams.",
+                color = NidanTokens.TextSecondary,
+                fontSize = 13.sp
+            )
         }
     } else {
         // Captured vs Missing 2-col

@@ -14,12 +14,13 @@ import android.webkit.WebViewClient
 import org.json.JSONObject
 
 /**
- * Manages the single persistent in-app Android WebView used as the Google AI Mode backend.
+ * Persistent in-app WebView backend for Google AI Mode.
  *
- * It supports:
- * - Running searches silently in the background (while attached to the Compose hierarchy)
- * - Opening the same live WebView full-screen so the user can sign in, view AI Mode streaming,
- *   complete any Google consent/verification prompt themselves, or manually tap "Grab Result".
+ * Guarantees strict per-stage isolation:
+ * - Clears/invalidates the previous DOM before loading the next stage's URL.
+ * - Never polls until the WebView actually begins loading the NEW search URL.
+ * - Rejects stale text identical to the previous stage's captured output.
+ * - Strips Google header/nav/search-box/footer chrome before extracting AI Mode text.
  */
 class GoogleAiModeWebViewHolder(
     private val onStatusChange: (stage: NidanStage, status: SearchStatus, detail: String, caseSeq: Long) -> Unit,
@@ -38,6 +39,10 @@ class GoogleAiModeWebViewHolder(
         private set
     var autoGrabEnabled: Boolean = true
 
+    private var expectedQueryToken: String = ""
+    private var previousUrl: String = ""
+    private var previousCapturedText: String = ""
+    private var hasNewPageStarted: Boolean = false
     private var jobStartedMs: Long = 0L
     private var pollCount: Int = 0
     private var lastTextLen: Int = 0
@@ -63,7 +68,6 @@ class GoogleAiModeWebViewHolder(
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            // Speed up background Google AI Mode grabs by skipping image fetches
             loadsImagesAutomatically = false
             blockNetworkImage = true
             userAgentString =
@@ -78,38 +82,33 @@ class GoogleAiModeWebViewHolder(
 
         view.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                url?.let { activeUrl = it }
+                val safeUrl = url.orEmpty()
+                activeUrl = safeUrl
                 val stage = activeStage ?: return
                 val seq = activeCaseSeq
-                if (looksLikeVerificationOrSignIn(url.orEmpty())) {
+                if (looksLikeVerificationOrSignIn(safeUrl)) {
                     stopPolling()
-                    onStatusChange(
-                        stage,
-                        SearchStatus.NEEDS_USER_ACTION,
-                        "Sign-in or verification required in Browser.",
-                        seq
-                    )
-                } else {
-                    onStatusChange(stage, SearchStatus.LOADING, "Loading AI Mode…", seq)
+                    onStatusChange(stage, SearchStatus.NEEDS_USER_ACTION, "Sign-in required in Browser", seq)
+                    return
+                }
+                if (safeUrl.contains("google.com/search") && safeUrl != previousUrl) {
+                    hasNewPageStarted = true
+                    onStatusChange(stage, SearchStatus.LOADING, stageLoadingLabel(stage), seq)
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                url?.let { activeUrl = it }
+                val safeUrl = url.orEmpty()
+                activeUrl = safeUrl
                 val stage = activeStage ?: return
                 val seq = activeCaseSeq
-                if (looksLikeVerificationOrSignIn(url.orEmpty())) {
+                if (looksLikeVerificationOrSignIn(safeUrl)) {
                     stopPolling()
-                    onStatusChange(
-                        stage,
-                        SearchStatus.NEEDS_USER_ACTION,
-                        "Action needed in Browser.",
-                        seq
-                    )
+                    onStatusChange(stage, SearchStatus.NEEDS_USER_ACTION, "Action needed in Browser", seq)
                     return
                 }
-                if (autoGrabEnabled && url?.contains("google.com/search") == true) {
-                    onStatusChange(stage, SearchStatus.EXTRACTING, "Grabbing automatically…", seq)
+                if (autoGrabEnabled && safeUrl.contains("google.com/search") && hasNewPageStarted) {
+                    onStatusChange(stage, SearchStatus.EXTRACTING, stageReadingLabel(stage), seq)
                     startStabilityPolling(stage, seq)
                 }
             }
@@ -123,12 +122,7 @@ class GoogleAiModeWebViewHolder(
                     val stage = activeStage ?: return
                     val seq = activeCaseSeq
                     stopPolling()
-                    onStatusChange(
-                        stage,
-                        SearchStatus.ERROR,
-                        error?.description?.toString() ?: "Network error",
-                        seq
-                    )
+                    onStatusChange(stage, SearchStatus.ERROR, error?.description?.toString() ?: "Connection error", seq)
                 }
             }
         }
@@ -136,22 +130,37 @@ class GoogleAiModeWebViewHolder(
 
     fun startSearch(stage: NidanStage, url: String, caseSeq: Long) {
         stopPolling()
+        // Save prior page URL & text so we never accidentally grab stale results
+        previousUrl = webView?.url.orEmpty()
         activeStage = stage
         activeCaseSeq = caseSeq
         activeUrl = url
+        expectedQueryToken = extractQueryToken(url)
+        hasNewPageStarted = false
         jobStartedMs = System.currentTimeMillis()
         pollCount = 0
         lastTextLen = 0
         stablePolls = 0
-        webView?.settings?.apply {
+
+        val view = webView
+        view?.settings?.apply {
             loadsImagesAutomatically = false
             blockNetworkImage = true
         }
-        onStatusChange(stage, SearchStatus.QUEUED, "Fast search: ${stage.label}…", caseSeq)
-        webView?.loadUrl(url)
-        // Start fast polling immediately instead of waiting solely for onPageFinished
-        if (autoGrabEnabled) {
-            startStabilityPolling(stage, caseSeq)
+        onStatusChange(stage, SearchStatus.QUEUED, stageLoadingLabel(stage), caseSeq)
+
+        // Reset stale body cleanly right before navigating to the new URL
+        view?.stopLoading()
+        view?.evaluateJavascript(
+            "(function(){try{if(document.body){document.body.innerHTML='';}}catch(e){}})();"
+        ) {
+            if (caseSeq == activeCaseSeq) {
+                view.loadUrl(url)
+            }
+        }
+        // Fallback if WebView had no prior document loaded yet
+        if (view?.url.isNullOrBlank()) {
+            view?.loadUrl(url)
         }
     }
 
@@ -166,6 +175,7 @@ class GoogleAiModeWebViewHolder(
         stopPolling()
         activeStage = null
         activeCaseSeq++
+        hasNewPageStarted = false
         webView?.stopLoading()
     }
 
@@ -180,24 +190,20 @@ class GoogleAiModeWebViewHolder(
         val stage = overrideStage ?: activeStage ?: NidanStage.WORKUP
         val seq = activeCaseSeq
         val view = webView ?: run {
-            onStatusChange(stage, SearchStatus.ERROR, "Browser not ready.", seq)
+            onStatusChange(stage, SearchStatus.ERROR, "Browser unavailable", seq)
             return
         }
-        onStatusChange(stage, SearchStatus.EXTRACTING, "Grabbing result…", seq)
+        onStatusChange(stage, SearchStatus.EXTRACTING, stageReadingLabel(stage), seq)
         view.evaluateJavascript(EXTRACTION_JS) { rawJson ->
             val text = decodeJsString(rawJson)
-            if (text.length < 25) {
-                onStatusChange(
-                    stage,
-                    SearchStatus.NEEDS_USER_ACTION,
-                    "Still loading. Tap Grab again in a moment.",
-                    seq
-                )
+            if (text.length < 30) {
+                onStatusChange(stage, SearchStatus.NEEDS_USER_ACTION, "Still loading — try again in a moment", seq)
             } else {
                 stopPolling()
+                previousCapturedText = text
                 val duration = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
                 onResultExtracted(stage, view.url ?: activeUrl, text, duration, seq)
-                onStatusChange(stage, SearchStatus.PARSED, "Synced (${text.length} chars)", seq)
+                onStatusChange(stage, SearchStatus.PARSED, "Updated in ${"%.1f".format(duration / 1000.0)}s", seq)
             }
         }
     }
@@ -206,8 +212,13 @@ class GoogleAiModeWebViewHolder(
         stopPolling()
         val runnable = object : Runnable {
             override fun run() {
-                if (seq != activeCaseSeq) return
+                if (seq != activeCaseSeq || !hasNewPageStarted) return
                 val view = webView ?: return
+                val currentUrl = view.url.orEmpty()
+                if (!currentUrl.contains("google.com/search") || currentUrl == previousUrl) {
+                    handler.postDelayed(this, 300L)
+                    return
+                }
                 pollCount++
                 val elapsedMs = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
                 view.evaluateJavascript(EXTRACTION_JS) { rawJson ->
@@ -215,13 +226,21 @@ class GoogleAiModeWebViewHolder(
                     val text = decodeJsString(rawJson)
                     val len = text.length
 
-                    // Stream partial result immediately as soon as meaningful text renders
-                    if (len >= 70 && len > lastTextLen) {
-                        onResultExtracted(stage, view.url ?: activeUrl, text, elapsedMs, seq)
-                        onStatusChange(stage, SearchStatus.EXTRACTING, "Streaming (${len} chars · ${elapsedMs}ms)", seq)
+                    // Reject stale identical text from a previous stage
+                    if (text.isNotBlank() && isTooSimilarToPrevious(text, previousCapturedText)) {
+                        if (pollCount < 22) {
+                            handler.postDelayed(this, 350L)
+                            return@evaluateJavascript
+                        }
                     }
 
-                    if (len >= 100 && len == lastTextLen) {
+                    // Stream live once meaningful NEW text appears
+                    if (len >= 90 && len > lastTextLen && !isTooSimilarToPrevious(text, previousCapturedText)) {
+                        onResultExtracted(stage, currentUrl, text, elapsedMs, seq)
+                        onStatusChange(stage, SearchStatus.EXTRACTING, stageReadingLabel(stage), seq)
+                    }
+
+                    if (len >= 120 && len == lastTextLen) {
                         stablePolls++
                     } else {
                         stablePolls = 0
@@ -229,35 +248,61 @@ class GoogleAiModeWebViewHolder(
                     lastTextLen = len
 
                     when {
-                        // Fast settle: 2 identical polls (0.7s) once >= 100 chars
-                        stablePolls >= 2 && len >= 100 -> {
+                        // Settled cleanly after 2 unchanged polls (~0.8s)
+                        stablePolls >= 2 && len >= 120 -> {
                             stopPolling()
-                            onResultExtracted(stage, view.url ?: activeUrl, text, elapsedMs, seq)
-                            onStatusChange(stage, SearchStatus.PARSED, "Synced in ${"%.1f".format(elapsedMs / 1000.0)}s", seq)
+                            previousCapturedText = text
+                            onResultExtracted(stage, currentUrl, text, elapsedMs, seq)
+                            onStatusChange(stage, SearchStatus.PARSED, "Ready (${"%.1f".format(elapsedMs / 1000.0)}s)", seq)
                         }
-                        // Hard 4.6s target cap: finalize whatever we already have if >= 60 chars
-                        elapsedMs >= 4600L && len >= 60 -> {
+                        // Safety ceiling (~5.5s after page start) if meaningful content exists
+                        elapsedMs >= 5500L && len >= 90 -> {
                             stopPolling()
-                            onResultExtracted(stage, view.url ?: activeUrl, text, elapsedMs, seq)
-                            onStatusChange(stage, SearchStatus.PARSED, "Grabbed in ${"%.1f".format(elapsedMs / 1000.0)}s", seq)
+                            previousCapturedText = text
+                            onResultExtracted(stage, currentUrl, text, elapsedMs, seq)
+                            onStatusChange(stage, SearchStatus.PARSED, "Ready (${"%.1f".format(elapsedMs / 1000.0)}s)", seq)
                         }
-                        // Extended safety timeout (~9s) if page was still blank
+                        // Give up cleanly if still empty after ~10s
                         pollCount >= 26 -> {
                             stopPolling()
-                            onStatusChange(
-                                stage,
-                                SearchStatus.NEEDS_USER_ACTION,
-                                "Slow response — open Browser to inspect.",
-                                seq
-                            )
+                            onStatusChange(stage, SearchStatus.NEEDS_USER_ACTION, "Open Browser to view or capture", seq)
                         }
-                        else -> handler.postDelayed(this, 350L)
+                        else -> handler.postDelayed(this, 400L)
                     }
                 }
             }
         }
         pollingRunnable = runnable
-        handler.postDelayed(runnable, 350L)
+        handler.postDelayed(runnable, 450L)
+    }
+
+    private fun isTooSimilarToPrevious(current: String, previous: String): Boolean {
+        if (previous.isBlank()) return false
+        val a = current.take(180).trim()
+        val b = previous.take(180).trim()
+        return a.isNotBlank() && a == b
+    }
+
+    private fun extractQueryToken(url: String): String {
+        val qIdx = url.indexOf("q=")
+        if (qIdx == -1) return ""
+        return url.substring(qIdx + 2).substringBefore("&").take(24)
+    }
+
+    private fun stageLoadingLabel(stage: NidanStage): String = when (stage) {
+        NidanStage.INTAKE_TRIAGE -> "Analyzing intake…"
+        NidanStage.WORKUP -> "Building workup…"
+        NidanStage.DIAGNOSIS -> "Refining diagnosis…"
+        NidanStage.TREATMENT_RX -> "Preparing care plan…"
+        NidanStage.FOLLOWUP_QA -> "Answering follow-up…"
+    }
+
+    private fun stageReadingLabel(stage: NidanStage): String = when (stage) {
+        NidanStage.INTAKE_TRIAGE -> "Structuring findings…"
+        NidanStage.WORKUP -> "Organizing questions…"
+        NidanStage.DIAGNOSIS -> "Ranking differentials…"
+        NidanStage.TREATMENT_RX -> "Formatting treatment…"
+        NidanStage.FOLLOWUP_QA -> "Summarizing response…"
     }
 
     fun stopPolling() {
@@ -265,17 +310,9 @@ class GoogleAiModeWebViewHolder(
         pollingRunnable = null
     }
 
-    fun goBack() {
-        if (webView?.canGoBack() == true) webView?.goBack()
-    }
-
-    fun goForward() {
-        if (webView?.canGoForward() == true) webView?.goForward()
-    }
-
-    fun reload() {
-        webView?.reload()
-    }
+    fun goBack() { if (webView?.canGoBack() == true) webView?.goBack() }
+    fun goForward() { if (webView?.canGoForward() == true) webView?.goForward() }
+    fun reload() { webView?.reload() }
 
     private fun looksLikeVerificationOrSignIn(url: String): Boolean {
         val lower = url.lowercase()
@@ -288,7 +325,6 @@ class GoogleAiModeWebViewHolder(
     private fun decodeJsString(raw: String?): String {
         if (raw.isNullOrBlank() || raw == "null") return ""
         return try {
-            // evaluateJavascript returns a JSON-encoded string literal
             JSONObject("{\"v\":$raw}").optString("v", "").trim()
         } catch (_: Exception) {
             raw.trim().removePrefix("\"").removeSuffix("\"")
@@ -297,31 +333,33 @@ class GoogleAiModeWebViewHolder(
 
     companion object {
         /**
-         * Reads the richest text container from Google AI Mode (udm=50) or AI Overview / Search results.
-         * Prefers main / AI response containers and strips nav/footer noise.
+         * Clones the primary Google AI Mode / search answer container, strips header/nav/footer/search-box
+         * chrome, and returns clean body text only.
          */
         private const val EXTRACTION_JS = """
             (function() {
               try {
-                var selectors = [
-                  '[data-container-id="main-col"]',
-                  '[data-attrid="wa:/description"]',
-                  '#rso',
-                  '#center_col',
-                  'main',
-                  '[role="main"]'
+                var root =
+                  document.querySelector('[data-container-id="main-col"]') ||
+                  document.querySelector('#rso') ||
+                  document.querySelector('#center_col') ||
+                  document.querySelector('main') ||
+                  document.querySelector('[role="main"]');
+                if (!root) return '';
+                var clone = root.cloneNode(true);
+                var noiseSelectors = [
+                  'header', 'nav', 'footer', 'form', 'script', 'style', 'noscript', 'svg',
+                  '[role="navigation"]', '[role="search"]', '[role="banner"]',
+                  '#searchform', '#top_nav', '#hdtb', '#appbar', '#botstuff', '#foot'
                 ];
-                var bestText = '';
-                for (var i = 0; i < selectors.length; i++) {
-                  var el = document.querySelector(selectors[i]);
-                  if (el && el.innerText && el.innerText.trim().length > bestText.length) {
-                    bestText = el.innerText.trim();
+                for (var i = 0; i < noiseSelectors.length; i++) {
+                  var nodes = clone.querySelectorAll(noiseSelectors[i]);
+                  for (var j = 0; j < nodes.length; j++) {
+                    nodes[j].remove();
                   }
                 }
-                if (bestText.length < 100 && document.body && document.body.innerText) {
-                  bestText = document.body.innerText.trim();
-                }
-                return bestText.slice(0, 12000);
+                var text = (clone.innerText || clone.textContent || '').trim();
+                return text.slice(0, 12000);
               } catch (e) {
                 return '';
               }

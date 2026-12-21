@@ -10,13 +10,35 @@ object AiModeResponseParser {
     private val icd10Regex = Regex("""\b([A-Z]\d{2}(?:\.\d{1,2})?)\b""")
     private val pctRegex = Regex("""(\d{1,3})\s*%""")
 
+    private val googleNoiseLines = setOf(
+        "all", "images", "videos", "news", "shopping", "maps", "books", "flights", "finance",
+        "ai mode", "ai overview", "skip to main content", "accessibility help", "feedback",
+        "sign in", "settings", "tools", "search results", "more", "show more", "show less",
+        "dive deeper in ai mode", "ask anything", "people also ask"
+    )
+
+    private fun sanitizeRawText(rawText: String): String {
+        return rawText
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .lines()
+            .map { it.trim() }
+            .filter { line ->
+                if (line.isBlank()) return@filter false
+                val lower = line.lowercase(Locale.ROOT)
+                if (lower in googleNoiseLines) return@filter false
+                if (lower.startsWith("ai responses may include mistakes")) return@filter false
+                if (lower.startsWith("searching for") || lower.startsWith("search instead for")) return@filter false
+                if (lower.startsWith("about ") && lower.contains(" results")) return@filter false
+                true
+            }
+            .joinToString("\n")
+    }
+
     fun splitSections(rawText: String): Map<String, List<String>> {
         val sections = linkedMapOf<String, MutableList<String>>()
         var currentKey: String? = null
-        val cleaned = rawText
-            .replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .trim()
+        val cleaned = sanitizeRawText(rawText)
 
         for (rawLine in cleaned.lines()) {
             val line = rawLine.trim()
@@ -131,14 +153,15 @@ object AiModeResponseParser {
     }
 
     fun parseDiagnosis(rawText: String): ParsedDiagnosis {
-        val sections = splitSections(rawText)
+        val cleanText = sanitizeRawText(rawText)
+        val sections = splitSections(cleanText)
         val primaryLine = sections["PRIMARY_DX"]?.firstOrNull().orEmpty()
         val icdLine = sections["ICD10"]?.firstOrNull().orEmpty()
         val probLine = (sections["PROBABILITY_PCT"] ?: sections["PROBABILITY"])?.firstOrNull().orEmpty()
 
         val icdCode = icd10Regex.find(icdLine)?.groupValues?.get(1)
             ?: icd10Regex.find(primaryLine)?.groupValues?.get(1)
-            ?: icd10Regex.find(rawText)?.groupValues?.get(1)
+            ?: icd10Regex.find(cleanText)?.groupValues?.get(1)
             ?: "R69"
 
         val primaryName = primaryLine
@@ -146,19 +169,19 @@ object AiModeResponseParser {
             .replace("()", "")
             .trim()
             .ifBlank {
-                rawText.lines().map { stripBullet(it) }.firstOrNull { it.length in 6..90 }
-                    ?: "Review AI Mode Response"
+                cleanText.lines().map { stripBullet(it) }.firstOrNull { it.length in 6..90 }
+                    ?: "Pending refinement"
             }
 
         val probPct = (pctRegex.find(probLine)?.groupValues?.get(1)
             ?: probLine.filter { it.isDigit() }.take(3).ifBlank { null }
-            ?: pctRegex.find(rawText)?.groupValues?.get(1))
+            ?: pctRegex.find(cleanText)?.groupValues?.get(1))
             ?.toIntOrNull()
             ?.coerceIn(5, 99)
             ?: 65
 
         val differentiators = sections["DIFFERENTIATORS"].orEmpty().filter { it.isNotBlank() }
-            .ifEmpty { fallbackBullets(rawText, 4) }
+            .ifEmpty { fallbackBullets(cleanText, 4) }
 
         val diffLines = sections["DIFFERENTIALS"].orEmpty().filter { it.isNotBlank() }
         val differentials = diffLines.map { line ->
@@ -189,7 +212,8 @@ object AiModeResponseParser {
     }
 
     fun parseRx(rawText: String): ParsedRx {
-        val sections = splitSections(rawText)
+        val cleanText = sanitizeRawText(rawText)
+        val sections = splitSections(cleanText)
         val redFlags = sections["RED_FLAGS"].orEmpty().filter { it.isNotBlank() }
         val sevPctLine = (sections["SEVERITY_PCT"] ?: sections["SEVERITY"])?.firstOrNull().orEmpty()
         val severityPct = (pctRegex.find(sevPctLine)?.groupValues?.get(1)
@@ -197,8 +221,8 @@ object AiModeResponseParser {
             ?.toIntOrNull()
             ?.coerceIn(5, 100)
             ?: when {
-                rawText.contains("severe", ignoreCase = true) -> 78
-                rawText.contains("moderate", ignoreCase = true) -> 52
+                cleanText.contains("severe", ignoreCase = true) -> 78
+                cleanText.contains("moderate", ignoreCase = true) -> 52
                 else -> 30
             }
         val severityLabel = sections["SEVERITY_LABEL"]?.firstOrNull()?.take(24)

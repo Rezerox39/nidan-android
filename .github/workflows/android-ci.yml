@@ -31,28 +31,30 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug
 
       - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.4.0-fast-glass-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.5.0-polished-glass-debug.apk
 
       - name: Upload NIDAN Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: nidan-debug-apk
-          path: nidan-v0.4.0-fast-glass-debug.apk
+          path: nidan-v0.5.0-polished-glass-debug.apk
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.0-fast-glass
-          name: NIDAN v0.4.0 — Sub-5s Streaming & SwiftUI Liquid Glass Nav
+          tag_name: v0.5.0-polished-glass
+          name: NIDAN v0.5.0 — Fixed Stage Grabbing, Refined Glass & Clinical Copy
           body: |
-            ## What's New
-            - **SwiftUI-Inspired Liquid Glass Navigation Panel & Buttons**: `LiquidGlassContainer`, `LiquidGlassButton` (`.glass`), `LiquidGlassProminentButton` (`.glassProminent`), and `LiquidGlassCapsule` (`.glassEffect(.regular.tint(...).interactive(), in: .capsule)`) with glossy top refraction rims and spring press scale.
-            - **Simple 3-Step Chained Flow**:
-              1. `Analyze & Workup`: modifies 1st input → searches needed vitals/missing info + smart follow-up questions (EN + Marathi).
-              2. `Generate Diagnosis`: modifies previous input + Yes/No/notes answers → most probable diagnosis (ICD-10 & %) + ranked differentials.
-              3. `Plan Treatment`: modifies previous input + Dx → full **OPD treatment**, **IPD procedure suggestions underneath**, and **Do's & Don'ts**.
-            - **Sub-5s Background Search & Auto-Grab**: skips image loading during background grabs, polls every `350ms`, streams partial text immediately as it renders, settles in `0.7s`, and caps finalization at `4.6s`.
-          files: nidan-v0.4.0-fast-glass-debug.apk
+            ## What's Fixed & Improved
+            - **Fixed Wrong Text on Diagnosis & Rx Pages**:
+              - Clears stale DOM before loading each new stage's query and never polls until `onPageStarted` fires for the NEW URL.
+              - Rejects duplicate text identical to the previous stage's captured output.
+              - Strips Google header, navigation tabs, search box, and footer boilerplate before extracting and parsing.
+            - **Refined Optical Liquid Glass**:
+              - Replaced milky white plastic gradients with dark smoked-crystal glass (`rgba(28,28,34,0.83)` → `rgba(16,16,20,0.88)`), razor-thin `0.75dp` specular rims, and real API 31+ `Modifier.blur(56.dp)` ambient orb diffusion.
+            - **Clinical Language Polish**:
+              - Updated status chips, buttons, placeholders, and messages throughout the app (`Analyzing`, `Refining`, `Complete`, `Clinical Browser`, `Capture`, `Initial Assessment`).
+          files: nidan-v0.5.0-polished-glass-debug.apk
           draft: false
           prerelease: false
         env:
