@@ -13,14 +13,15 @@ data class BuiltAiQuery(
 )
 
 object QueryTemplateEngine {
-    fun resolveWeightKg(patient: PatientInput): Double {
-        return if (!patient.weightIsEstimated) {
-            patient.weightKgManual.toDoubleOrNull()?.coerceIn(1.0, 250.0)
-                ?: ClinicalEngine.estimateWeightKg(patient.ageInt(), patient.ageIsMonths)
-        } else {
-            ClinicalEngine.estimateWeightKg(patient.ageInt(), patient.ageIsMonths)
+    fun resolveWeightKgOrNull(patient: PatientInput): Double? {
+        if (!patient.weightIsEstimated) {
+            return patient.weightKgManual.toDoubleOrNull()?.coerceIn(1.0, 250.0)
         }
+        val age = patient.ageIntOrNull() ?: return patient.weightKgManual.toDoubleOrNull()?.coerceIn(1.0, 250.0)
+        return ClinicalEngine.estimateWeightKg(age, patient.ageIsMonths)
     }
+
+    fun resolveWeightKg(patient: PatientInput): Double = resolveWeightKgOrNull(patient) ?: 0.0
 
     fun buildQuery(
         stage: NidanStage,

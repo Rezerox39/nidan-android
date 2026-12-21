@@ -96,9 +96,43 @@ class CaseRepository(context: Context) {
     }
 
     fun loadAutoGrab(): Boolean = prefs.getBoolean(KEY_AUTO_GRAB, true)
-
     fun saveAutoGrab(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_GRAB, enabled).apply()
+    }
+
+    fun loadOutboundPreview(): Boolean = prefs.getBoolean(KEY_OUTBOUND_PREVIEW, false)
+    fun saveOutboundPreview(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OUTBOUND_PREVIEW, enabled).apply()
+    }
+
+    fun loadReduceMotion(): Boolean = prefs.getBoolean(KEY_REDUCE_MOTION, false)
+    fun saveReduceMotion(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCE_MOTION, enabled).apply()
+    }
+
+    fun loadReduceTransparency(): Boolean = prefs.getBoolean(KEY_REDUCE_TRANSPARENCY, false)
+    fun saveReduceTransparency(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCE_TRANSPARENCY, enabled).apply()
+    }
+
+    fun loadShowMarathi(): Boolean = prefs.getBoolean(KEY_SHOW_MARATHI, true)
+    fun saveShowMarathi(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_MARATHI, enabled).apply()
+    }
+
+    fun loadOnboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+    fun saveOnboardingDone(done: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
+    }
+
+    fun loadClinicHeader(): String = prefs.getString(KEY_CLINIC_HEADER, "") ?: ""
+    fun saveClinicHeader(value: String) {
+        prefs.edit().putString(KEY_CLINIC_HEADER, value).apply()
+    }
+
+    fun loadDoctorHeader(): String = prefs.getString(KEY_DOCTOR_HEADER, "") ?: ""
+    fun saveDoctorHeader(value: String) {
+        prefs.edit().putString(KEY_DOCTOR_HEADER, value).apply()
     }
 
     fun nextCaseNumber(existing: List<ClinicalCaseRecord>): Int =
@@ -130,5 +164,12 @@ class CaseRepository(context: Context) {
         private const val KEY_ACCENT = "accent"
         private const val KEY_ENGINE_MODE = "engine_mode"
         private const val KEY_AUTO_GRAB = "auto_grab"
+        private const val KEY_OUTBOUND_PREVIEW = "outbound_preview"
+        private const val KEY_REDUCE_MOTION = "reduce_motion"
+        private const val KEY_REDUCE_TRANSPARENCY = "reduce_transparency"
+        private const val KEY_SHOW_MARATHI = "show_marathi"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_CLINIC_HEADER = "clinic_header"
+        private const val KEY_DOCTOR_HEADER = "doctor_header"
     }
 }

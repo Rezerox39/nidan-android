@@ -22,13 +22,15 @@ import org.json.JSONObject
  *   complete any Google consent/verification prompt themselves, or manually tap "Grab Result".
  */
 class GoogleAiModeWebViewHolder(
-    private val onStatusChange: (stage: NidanStage, status: SearchStatus, detail: String) -> Unit,
-    private val onResultExtracted: (stage: NidanStage, url: String, rawText: String, durationMs: Long) -> Unit
+    private val onStatusChange: (stage: NidanStage, status: SearchStatus, detail: String, caseSeq: Long) -> Unit,
+    private val onResultExtracted: (stage: NidanStage, url: String, rawText: String, durationMs: Long, caseSeq: Long) -> Unit
 ) {
     var webView: WebView? = null
         private set
 
     var activeStage: NidanStage? = null
+        private set
+    var activeCaseSeq: Long = 0L
         private set
     var activeUrl: String = "https://www.google.com"
         private set
@@ -75,33 +77,37 @@ class GoogleAiModeWebViewHolder(
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 url?.let { activeUrl = it }
                 val stage = activeStage ?: return
+                val seq = activeCaseSeq
                 if (looksLikeVerificationOrSignIn(url.orEmpty())) {
                     stopPolling()
                     onStatusChange(
                         stage,
                         SearchStatus.NEEDS_USER_ACTION,
-                        "Google requires sign-in or verification. Complete it in the In-App Browser."
+                        "Sign-in or verification required in Browser.",
+                        seq
                     )
                 } else {
-                    onStatusChange(stage, SearchStatus.LOADING, "Loading Google AI Mode…")
+                    onStatusChange(stage, SearchStatus.LOADING, "Loading AI Mode…", seq)
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 url?.let { activeUrl = it }
                 val stage = activeStage ?: return
+                val seq = activeCaseSeq
                 if (looksLikeVerificationOrSignIn(url.orEmpty())) {
                     stopPolling()
                     onStatusChange(
                         stage,
                         SearchStatus.NEEDS_USER_ACTION,
-                        "Action needed in Browser (Sign-in / consent / verification)."
+                        "Action needed in Browser.",
+                        seq
                     )
                     return
                 }
                 if (autoGrabEnabled && url?.contains("google.com/search") == true) {
-                    onStatusChange(stage, SearchStatus.EXTRACTING, "Waiting for AI Mode answer to finish streaming…")
-                    startStabilityPolling(stage)
+                    onStatusChange(stage, SearchStatus.EXTRACTING, "Grabbing automatically…", seq)
+                    startStabilityPolling(stage, seq)
                 }
             }
 
@@ -112,27 +118,37 @@ class GoogleAiModeWebViewHolder(
             ) {
                 if (request?.isForMainFrame == true) {
                     val stage = activeStage ?: return
+                    val seq = activeCaseSeq
                     stopPolling()
                     onStatusChange(
                         stage,
                         SearchStatus.ERROR,
-                        error?.description?.toString() ?: "Network error loading Google AI Mode"
+                        error?.description?.toString() ?: "Network error",
+                        seq
                     )
                 }
             }
         }
     }
 
-    fun startSearch(stage: NidanStage, url: String) {
+    fun startSearch(stage: NidanStage, url: String, caseSeq: Long) {
         stopPolling()
         activeStage = stage
+        activeCaseSeq = caseSeq
         activeUrl = url
         jobStartedMs = System.currentTimeMillis()
         pollCount = 0
         lastTextLen = 0
         stablePolls = 0
-        onStatusChange(stage, SearchStatus.QUEUED, "Opening Google AI Mode for ${stage.label}…")
+        onStatusChange(stage, SearchStatus.QUEUED, "Searching ${stage.label}…", caseSeq)
         webView?.loadUrl(url)
+    }
+
+    fun cancelInFlight() {
+        stopPolling()
+        activeStage = null
+        activeCaseSeq++
+        webView?.stopLoading()
     }
 
     fun openSignIn() {
@@ -144,35 +160,39 @@ class GoogleAiModeWebViewHolder(
 
     fun extractNow(overrideStage: NidanStage? = null) {
         val stage = overrideStage ?: activeStage ?: NidanStage.WORKUP
+        val seq = activeCaseSeq
         val view = webView ?: run {
-            onStatusChange(stage, SearchStatus.ERROR, "In-app browser is not ready yet.")
+            onStatusChange(stage, SearchStatus.ERROR, "Browser not ready.", seq)
             return
         }
-        onStatusChange(stage, SearchStatus.EXTRACTING, "Grabbing rendered text from Google AI Mode…")
+        onStatusChange(stage, SearchStatus.EXTRACTING, "Grabbing result…", seq)
         view.evaluateJavascript(EXTRACTION_JS) { rawJson ->
             val text = decodeJsString(rawJson)
             if (text.length < 25) {
                 onStatusChange(
                     stage,
                     SearchStatus.NEEDS_USER_ACTION,
-                    "Result text looks empty or still loading. Check the Browser tab and tap Grab again."
+                    "Still loading. Tap Grab again in a moment.",
+                    seq
                 )
             } else {
                 stopPolling()
                 val duration = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
-                onResultExtracted(stage, view.url ?: activeUrl, text, duration)
-                onStatusChange(stage, SearchStatus.PARSED, "Grabbed ${text.length} chars and arranged for ${stage.label}.")
+                onResultExtracted(stage, view.url ?: activeUrl, text, duration, seq)
+                onStatusChange(stage, SearchStatus.PARSED, "Synced (${text.length} chars)", seq)
             }
         }
     }
 
-    private fun startStabilityPolling(stage: NidanStage) {
+    private fun startStabilityPolling(stage: NidanStage, seq: Long) {
         stopPolling()
         val runnable = object : Runnable {
             override fun run() {
+                if (seq != activeCaseSeq) return
                 val view = webView ?: return
                 pollCount++
                 view.evaluateJavascript(EXTRACTION_JS) { rawJson ->
+                    if (seq != activeCaseSeq) return@evaluateJavascript
                     val text = decodeJsString(rawJson)
                     val len = text.length
                     if (len >= 120 && len == lastTextLen) {
@@ -183,37 +203,34 @@ class GoogleAiModeWebViewHolder(
                     lastTextLen = len
 
                     when {
-                        // Answer stabilized for ~2.6s (2 consecutive unchanged polls)
                         stablePolls >= 2 && len >= 120 -> {
                             stopPolling()
                             val duration = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
-                            onResultExtracted(stage, view.url ?: activeUrl, text, duration)
-                            onStatusChange(stage, SearchStatus.PARSED, "AI Mode answer captured (${len} chars).")
+                            onResultExtracted(stage, view.url ?: activeUrl, text, duration, seq)
+                            onStatusChange(stage, SearchStatus.PARSED, "Auto-synced (${len} chars)", seq)
                         }
-                        // Timed out after ~20 seconds — take best effort if we got meaningful text
                         pollCount >= 16 -> {
                             stopPolling()
                             if (len >= 80) {
                                 val duration = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
-                                onResultExtracted(stage, view.url ?: activeUrl, text, duration)
-                                onStatusChange(stage, SearchStatus.PARSED, "Captured partial/complete text (${len} chars).")
+                                onResultExtracted(stage, view.url ?: activeUrl, text, duration, seq)
+                                onStatusChange(stage, SearchStatus.PARSED, "Auto-synced (${len} chars)", seq)
                             } else {
                                 onStatusChange(
                                     stage,
                                     SearchStatus.NEEDS_USER_ACTION,
-                                    "Could not auto-grab AI Mode output. Open Browser to inspect or tap Grab."
+                                    "Could not auto-grab. Open Browser to inspect.",
+                                    seq
                                 )
                             }
                         }
-                        else -> {
-                            handler.postDelayed(this, 1300L)
-                        }
+                        else -> handler.postDelayed(this, 1200L)
                     }
                 }
             }
         }
         pollingRunnable = runnable
-        handler.postDelayed(runnable, 1800L)
+        handler.postDelayed(runnable, 1500L)
     }
 
     fun stopPolling() {

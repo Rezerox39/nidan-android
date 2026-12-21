@@ -31,29 +31,26 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug
 
       - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.2.0-ai-mode-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.3.0-liquid-glass-debug.apk
 
       - name: Upload NIDAN Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: nidan-debug-apk
-          path: nidan-v0.2.0-ai-mode-debug.apk
+          path: nidan-v0.3.0-liquid-glass-debug.apk
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0-ai-mode
-          name: NIDAN v0.2.0 — Google AI Mode In-App Browser Backend
+          tag_name: v0.3.0-liquid-glass
+          name: NIDAN v0.3.0 — Liquid Glass UI & Smart Auto-Fill
           body: |
             ## What's New
-            - Complete **In-App Browser Backend** powered by **Google AI Mode (`udm=50`)** via persistent Android WebView.
-            - **4-Stage Chained Search Pipeline**:
-              1. **Intake Triage (1st Search)** — triggered from initial patient entry + vitals + scrubbed transcript
-              2. **Workup (2nd Search)** — chains Intake context + Workup template, parses bilingual EN/MR questions, exam & tests
-              3. **Diagnosis (3rd Search)** — chains checked Workup answers + Dx template, parses primary Dx, ICD-10, probability & differentials
-              4. **Treatment & Rx (4th Search)** — chains primary Dx + weight + Rx template, then runs **local-only** allergy/age/pregnancy/cap checks
-            - Editable per-page search templates, persistent Google Sign-In browser, manual **Grab Result**, **Outbound Privacy Preview**, **AI Debug Console**, **Speech Intake**, and local case history log.
-          files: nidan-v0.2.0-ai-mode-debug.apk
+            - **5-Tier Liquid Glass Design System** (`Thin`, `Regular`, `Thick`, `Static`, `Danger`) with 3 drifting radial ambient orbs, tab parallax, film grain overlay, `Reduce Motion`, and `Reduce Transparency` toggles.
+            - **Signature Components**: `50dp` Glass Top Bar, `44dp` Morphing Action Dock, `64dp`/`54dp` drag-to-scrub Floating Liquid Glass Nav Pill with haptic ticks, `HeroTalkButton` with breathing glow + 3 pulse rings, `MeasurementScaleStrip` (`probability`/`severity`/`vital`), `GlassSwitch`, and `TriStateGlassSwitch`.
+            - **Smart Intake Auto-Extractor**: Automatically extracts age, sex, pregnancy, weight, temp (°F/°C), SpO2, HR, and BP from the first typed or dictated entry. **Unmentioned fields stay blank**.
+            - **Automatic Background AI Mode Grabbing** with `caseSeq` stale-stream cancellation, plus **Biometric Lock**, **3-Step Onboarding**, **Outbound Preview Bottom Sheet**, and 7-tap **Debug Console**.
+          files: nidan-v0.3.0-liquid-glass-debug.apk
           draft: false
           prerelease: false
         env:

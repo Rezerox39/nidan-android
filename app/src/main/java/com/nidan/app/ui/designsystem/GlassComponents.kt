@@ -1,62 +1,379 @@
 package com.nidan.app.ui.designsystem
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import kotlin.random.Random
+
+enum class GlassTier { THIN, REGULAR, THICK, STATIC, DANGER }
+
+enum class ScaleMode { PROBABILITY, SEVERITY, VITAL }
+
+enum class TriState { UNKNOWN, YES, NO }
+
+@Composable
+fun AmbientOrbBackground(
+    selectedTab: Int,
+    modifier: Modifier = Modifier
+) {
+    val reduceMotion = NidanTokens.ReduceMotion
+    val tabOffset by animateFloatAsState(
+        targetValue = selectedTab - 2f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 180f),
+        label = "tabParallax"
+    )
+
+    val driftProgressA: Float
+    val driftProgressB: Float
+    val driftProgressC: Float
+
+    if (reduceMotion) {
+        driftProgressA = 0f
+        driftProgressB = 0f
+        driftProgressC = 0f
+    } else {
+        val inf = rememberInfiniteTransition(label = "orbDrift")
+        driftProgressA = inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(22000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "orbA"
+        ).value
+        driftProgressB = inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(28000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "orbB"
+        ).value
+        driftProgressC = inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(34000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "orbC"
+        ).value
+    }
+
+    // Precompute deterministic subtle film grain points (3.5% opacity)
+    val grainOffsets = remember {
+        val rng = Random(42)
+        List(320) { Triple(rng.nextFloat(), rng.nextFloat(), rng.nextFloat()) }
+    }
+
+    val accent = NidanTokens.Accent
+    val warm = NidanTokens.WarmAccent
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .background(NidanTokens.Canvas)
+    ) {
+        if (!NidanTokens.ReduceTransparency) {
+            // Orb A: top-left, accent @24%
+            val centerA = Offset(
+                x = size.width * 0.14f + (driftProgressA * 28.dp.toPx()) + (tabOffset * -18.dp.toPx()),
+                y = size.height * 0.12f + (driftProgressA * 34.dp.toPx())
+            )
+            val radiusA = 230.dp.toPx() * (1f + 0.08f * driftProgressA)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.24f), Color.Transparent),
+                    center = centerA,
+                    radius = radiusA
+                ),
+                radius = radiusA,
+                center = centerA
+            )
+
+            // Orb B: mid-right, warm accent @14%
+            val centerB = Offset(
+                x = size.width * 0.88f + (driftProgressB * -32.dp.toPx()) + (tabOffset * 14.dp.toPx()),
+                y = size.height * 0.48f + (driftProgressB * -22.dp.toPx())
+            )
+            val radiusB = 210.dp.toPx() * (1f + 0.05f * driftProgressB)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(warm.copy(alpha = 0.14f), Color.Transparent),
+                    center = centerB,
+                    radius = radiusB
+                ),
+                radius = radiusB,
+                center = centerB
+            )
+
+            // Orb C: bottom-left, white @8%
+            val centerC = Offset(
+                x = size.width * 0.18f + (driftProgressC * 18.dp.toPx()),
+                y = size.height * 0.88f + (driftProgressC * -28.dp.toPx())
+            )
+            val radiusC = 180.dp.toPx() * (1f + 0.10f * driftProgressC)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.08f), Color.Transparent),
+                    center = centerC,
+                    radius = radiusC
+                ),
+                radius = radiusC,
+                center = centerC
+            )
+        }
+
+        // Subtle tiled film grain (3.5% opacity)
+        grainOffsets.forEach { (gx, gy, ga) ->
+            drawCircle(
+                color = Color.White.copy(alpha = 0.035f * (0.4f + ga * 0.6f)),
+                radius = 0.8.dp.toPx(),
+                center = Offset(gx * size.width, gy * size.height)
+            )
+        }
+    }
+}
 
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    radius: Dp = NidanTokens.CardRadius,
-    tintAlpha: Float = 0.09f,
-    danger: Boolean = false,
+    tier: GlassTier = GlassTier.STATIC,
+    radius: Dp = if (tier == GlassTier.THICK) NidanTokens.HeroRadius else NidanTokens.CardRadius,
+    padding: PaddingValues = PaddingValues(14.dp),
+    borderAccent: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(radius)
-    val bgBrush = if (danger) {
-        Brush.linearGradient(listOf(NidanTokens.Danger.copy(alpha = 0.24f), NidanTokens.Danger.copy(alpha = 0.09f)))
-    } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = tintAlpha + 0.05f), Color.White.copy(alpha = tintAlpha * 0.55f)))
+    val shape: Shape = RoundedCornerShape(radius)
+    val reduceTransparency = NidanTokens.ReduceTransparency
+
+    val bgBrush = when {
+        tier == GlassTier.DANGER -> Brush.linearGradient(
+            listOf(NidanTokens.Danger.copy(alpha = 0.22f), NidanTokens.Danger.copy(alpha = 0.10f))
+        )
+        reduceTransparency -> Brush.linearGradient(
+            listOf(NidanTokens.MatteTop, NidanTokens.MatteBottom)
+        )
+        tier == GlassTier.THIN -> Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0.06f))
+        )
+        tier == GlassTier.REGULAR -> Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.09f))
+        )
+        tier == GlassTier.THICK -> Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.12f))
+        )
+        else -> Brush.linearGradient(
+            listOf(Color(28, 28, 32, 224), Color(16, 16, 19, 235))
+        )
     }
-    val strokeBrush = Brush.linearGradient(
-        if (danger) listOf(NidanTokens.Danger.copy(alpha = 0.65f), NidanTokens.Danger.copy(alpha = 0.18f))
-        else listOf(Color.White.copy(alpha = 0.35f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.14f))
-    )
+
+    val topRimColor = when {
+        tier == GlassTier.DANGER -> NidanTokens.DangerRim.copy(alpha = 0.35f)
+        borderAccent -> NidanTokens.Accent.copy(alpha = 0.55f)
+        tier == GlassTier.THICK -> Color.White.copy(alpha = 0.38f)
+        tier == GlassTier.REGULAR -> Color.White.copy(alpha = 0.30f)
+        tier == GlassTier.THIN -> Color.White.copy(alpha = 0.24f)
+        else -> Color.White.copy(alpha = 0.18f)
+    }
+
+    val baseBorder = when {
+        tier == GlassTier.DANGER -> NidanTokens.Danger.copy(alpha = 0.45f)
+        borderAccent -> NidanTokens.Accent.copy(alpha = 0.38f)
+        tier == GlassTier.THICK -> Color.White.copy(alpha = 0.24f)
+        tier == GlassTier.REGULAR -> Color.White.copy(alpha = 0.18f)
+        else -> Color.White.copy(alpha = 0.14f)
+    }
+
+    val bottomRimColor = when {
+        tier == GlassTier.DANGER -> NidanTokens.Danger.copy(alpha = 0.18f)
+        tier == GlassTier.THICK -> NidanTokens.Accent.copy(alpha = 0.12f)
+        tier == GlassTier.REGULAR -> NidanTokens.Accent.copy(alpha = 0.08f)
+        tier == GlassTier.THIN -> NidanTokens.Accent.copy(alpha = 0.06f)
+        else -> Color.White.copy(alpha = 0.04f)
+    }
+
+    val strokeBrush = Brush.verticalGradient(listOf(topRimColor, baseBorder, bottomRimColor))
+    val shadowElev = when (tier) {
+        GlassTier.THICK -> 16.dp
+        GlassTier.REGULAR -> 12.dp
+        GlassTier.THIN -> 8.dp
+        GlassTier.DANGER -> 10.dp
+        GlassTier.STATIC -> 6.dp
+    }
 
     Column(
         modifier = modifier
+            .shadow(
+                elevation = shadowElev,
+                shape = shape,
+                ambientColor = if (tier == GlassTier.DANGER) NidanTokens.Danger.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.55f),
+                spotColor = if (tier == GlassTier.DANGER) NidanTokens.Danger.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.55f)
+            )
             .clip(shape)
             .background(bgBrush)
+            .drawBehind {
+                if (!reduceTransparency) {
+                    // Top-left radial specular sheen
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.12f), Color.Transparent),
+                            center = Offset(size.width * 0.18f, size.height * 0.08f),
+                            radius = maxOf(size.width, size.height) * 0.58f
+                        )
+                    )
+                }
+            }
             .border(1.dp, strokeBrush, shape)
-            .padding(16.dp),
+            .padding(padding),
         content = content
     )
+}
+
+@Composable
+fun HeroTalkButton(
+    isRecording: Boolean,
+    elapsedSeconds: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reduceMotion = NidanTokens.ReduceMotion
+    val accent = NidanTokens.Accent
+
+    val idleGlowAlpha: Float
+    val ring1: Float
+    val ring2: Float
+    val ring3: Float
+
+    if (reduceMotion) {
+        idleGlowAlpha = 0.22f
+        ring1 = 0f
+        ring2 = 0f
+        ring3 = 0f
+    } else {
+        val inf = rememberInfiniteTransition(label = "heroMic")
+        idleGlowAlpha = inf.animateFloat(
+            initialValue = 0.14f,
+            targetValue = 0.30f,
+            animationSpec = infiniteRepeatable(tween(3600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "idleBreath"
+        ).value
+        ring1 = inf.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1800, easing = LinearOutSlowInEasing), RepeatMode.Restart),
+            label = "r1"
+        ).value
+        ring2 = inf.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1800, easing = LinearOutSlowInEasing), RepeatMode.Restart, StartOffset(550)),
+            label = "r2"
+        ).value
+        ring3 = inf.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1800, easing = LinearOutSlowInEasing), RepeatMode.Restart, StartOffset(1100)),
+            label = "r3"
+        ).value
+    }
+
+    val mins = elapsedSeconds / 60
+    val secs = elapsedSeconds % 60
+    val timerText = "%02d:%02d".format(mins, secs)
+
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier.size(112.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val c = center
+                val baseR = 42.dp.toPx()
+                if (isRecording && !reduceMotion) {
+                    listOf(ring1, ring2, ring3).forEach { p ->
+                        val r = baseR * (1f + 0.55f * p)
+                        drawCircle(
+                            color = accent.copy(alpha = (1f - p) * 0.45f),
+                            radius = r,
+                            center = c,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                } else {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = idleGlowAlpha), Color.Transparent),
+                            center = c,
+                            radius = 56.dp.toPx()
+                        ),
+                        radius = 56.dp.toPx(),
+                        center = c
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .shadow(18.dp, CircleShape, spotColor = accent.copy(alpha = 0.35f))
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.18f),
+                                accent.copy(alpha = if (isRecording) 0.28f else 0.12f),
+                                Color.White.copy(alpha = 0.10f)
+                            )
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), accent.copy(alpha = 0.45f))),
+                        CircleShape
+                    )
+                    .clickable(onClick = onClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    contentDescription = if (isRecording) "Stop recording" else "Start voice intake",
+                    tint = if (isRecording) Color.White else accent,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+        if (isRecording) {
+            Text(timerText, style = NidanTokens.monoStyle(12.sp, FontWeight.SemiBold, accent))
+        }
+    }
 }
 
 @Composable
@@ -65,61 +382,89 @@ fun MeasurementScaleStrip(
     min: Float,
     max: Float,
     modifier: Modifier = Modifier,
-    isSeverity: Boolean = false
+    mode: ScaleMode = ScaleMode.PROBABILITY,
+    compact: Boolean = false
 ) {
     val ratio = ((value - min) / (max - min)).coerceIn(0f, 1f)
     val animatedRatio by animateFloatAsState(
         targetValue = ratio,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 300f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 280f),
         label = "scaleLens"
     )
-    Canvas(modifier = modifier.fillMaxWidth().height(28.dp)) {
+    val trackHeight = if (compact) 6.dp else 8.dp
+    val tickCount = if (compact) 11 else 21
+    val heightDp = if (compact) 22.dp else 28.dp
+
+    Canvas(modifier = modifier.fillMaxWidth().height(heightDp)) {
         val barY = size.height / 2f
-        val barH = 8.dp.toPx()
-        val colors = if (isSeverity) {
-            listOf(NidanTokens.Success, NidanTokens.Warning, NidanTokens.Danger)
-        } else {
-            listOf(NidanTokens.Info, NidanTokens.Accent, NidanTokens.Success)
+        val barH = trackHeight.toPx()
+        val colors = when (mode) {
+            ScaleMode.PROBABILITY -> listOf(NidanTokens.Info, NidanTokens.Accent, NidanTokens.Success)
+            ScaleMode.SEVERITY -> listOf(NidanTokens.Success, NidanTokens.Warning, NidanTokens.Danger)
+            ScaleMode.VITAL -> listOf(NidanTokens.Danger, NidanTokens.Success, NidanTokens.Success, NidanTokens.Danger)
         }
         drawRoundRect(
             brush = Brush.horizontalGradient(colors),
             topLeft = Offset(0f, barY - barH / 2f),
-            size = androidx.compose.ui.geometry.Size(size.width, barH),
+            size = Size(size.width, barH),
             cornerRadius = CornerRadius(barH, barH)
         )
-        for (i in 0..20) {
-            val x = (size.width / 20f) * i
-            val h = if (i % 5 == 0) 8.dp.toPx() else 4.dp.toPx()
+        for (i in 0 until tickCount) {
+            val x = (size.width / (tickCount - 1)) * i
+            val major = i % 5 == 0
+            val h = if (major) 7.dp.toPx() else 3.5.dp.toPx()
             drawLine(
-                color = Color.White.copy(alpha = 0.38f),
+                color = Color.White.copy(alpha = if (major) 0.50f else 0.28f),
                 start = Offset(x, size.height - h),
                 end = Offset(x, size.height),
                 strokeWidth = 1.dp.toPx()
             )
         }
-        val lensX = size.width * animatedRatio
-        drawCircle(color = Color.White.copy(alpha = 0.32f), radius = 10.dp.toPx(), center = Offset(lensX, barY))
-        drawCircle(color = Color.White, radius = 4.dp.toPx(), center = Offset(lensX, barY))
+        // Spring-animated frosted glass lens marker (14x20dp)
+        val lensW = if (compact) 10.dp.toPx() else 14.dp.toPx()
+        val lensH = if (compact) 15.dp.toPx() else 20.dp.toPx()
+        val lensX = (size.width * animatedRatio).coerceIn(lensW / 2f, size.width - lensW / 2f)
+        // Outer white glow
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.28f),
+            topLeft = Offset(lensX - lensW / 2f - 2.dp.toPx(), barY - lensH / 2f - 2.dp.toPx()),
+            size = Size(lensW + 4.dp.toPx(), lensH + 4.dp.toPx()),
+            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.90f),
+            topLeft = Offset(lensX - lensW / 2f, barY - lensH / 2f),
+            size = Size(lensW, lensH),
+            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+            style = Stroke(width = 1.5.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.35f),
+            topLeft = Offset(lensX - lensW / 2f + 1.5.dp.toPx(), barY - lensH / 2f + 1.5.dp.toPx()),
+            size = Size(lensW - 3.dp.toPx(), lensH - 3.dp.toPx()),
+            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+        )
     }
 }
 
 @Composable
 fun GlassSwitch(
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val trackColor by animateColorAsState(
-        targetValue = if (checked) NidanTokens.Accent else Color.White.copy(alpha = 0.14f),
+        targetValue = if (checked) NidanTokens.Accent else Color.White.copy(alpha = 0.12f),
         label = "switchTrack"
     )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 22.dp else 2.dp,
+        targetValue = if (checked) 23.dp else 3.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
         label = "switchThumb"
     )
     Box(
-        modifier = Modifier
-            .size(width = 50.dp, height = 30.dp)
+        modifier = modifier
+            .size(width = 48.dp, height = 28.dp)
             .clip(CircleShape)
             .background(trackColor)
             .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
@@ -127,64 +472,180 @@ fun GlassSwitch(
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset, y = 2.dp)
-                .size(26.dp)
+                .offset(x = thumbOffset, y = 3.dp)
+                .size(22.dp)
+                .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
                 .background(Color.White)
         )
     }
 }
 
-data class NidanTabItem(val key: String, val label: String, val icon: ImageVector)
+@Composable
+fun TriStateGlassSwitch(
+    state: TriState,
+    onStateChange: (TriState) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val items = listOf(
+        Triple(TriState.YES, "Yes", NidanTokens.Success),
+        Triple(TriState.UNKNOWN, "?", NidanTokens.Accent),
+        Triple(TriState.NO, "No", NidanTokens.Danger)
+    )
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .padding(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEach { (itemState, label, color) ->
+            val active = state == itemState
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (active) color.copy(alpha = 0.85f) else Color.Transparent)
+                    .clickable { onStateChange(itemState) }
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label,
+                    color = if (active) Color.Black else NidanTokens.TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+data class NidanTabItem(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+    val hasBadgeDot: Boolean = false,
+    val badgeColor: Color = NidanTokens.Success
+)
 
 @Composable
 fun FloatingNavPill(
     tabs: List<NidanTabItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
+    val pillHeight by animateDpAsState(
+        targetValue = if (compact) NidanTokens.PillCompactHeight else NidanTokens.PillHeight,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 260f),
+        label = "pillHeight"
+    )
+    var dragAccum by remember { mutableFloatStateOf(0f) }
+
     Row(
         modifier = modifier
+            .widthIn(max = NidanTokens.PillMaxWidth)
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(NidanTokens.PillHeight)
+            .padding(horizontal = 14.dp)
+            .height(pillHeight)
+            .shadow(16.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.65f))
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.08f))))
-            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.10f))
+                )
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.14f), NidanTokens.Accent.copy(alpha = 0.10f))),
+                CircleShape
+            )
+            .pointerInput(tabs.size, selectedIndex) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragAccum = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        dragAccum += dragAmount
+                        val threshold = size.width / (tabs.size * 1.15f)
+                        if (dragAccum > threshold && selectedIndex < tabs.lastIndex) {
+                            dragAccum = 0f
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(selectedIndex + 1)
+                        } else if (dragAccum < -threshold && selectedIndex > 0) {
+                            dragAccum = 0f
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(selectedIndex - 1)
+                        }
+                    }
+                )
+            }
             .padding(horizontal = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         tabs.forEachIndexed { idx, tab ->
             val active = idx == selectedIndex
-            val scale by animateFloatAsState(if (active) 1.08f else 1f, label = "tabScale")
-            Row(
+            val scale by animateFloatAsState(
+                targetValue = if (active) 1.05f else 1f,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = 320f),
+                label = "tabLensScale"
+            )
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .scale(scale)
+                    .weight(if (active) 1.45f else 1f)
+                    .height(if (compact) 42.dp else 48.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .clip(CircleShape)
                     .background(if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-                    .clickable { onSelect(idx) },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = tab.icon,
-                    contentDescription = tab.label,
-                    tint = if (active) NidanTokens.Accent else NidanTokens.TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                if (active) {
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = tab.label,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                    .border(
+                        width = if (active) 1.dp else 0.dp,
+                        color = if (active) Color.White.copy(alpha = 0.28f) else Color.Transparent,
+                        shape = CircleShape
                     )
+                    .clickable {
+                        if (!active) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(idx)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (active) NidanTokens.Accent else NidanTokens.TextSecondary,
+                            modifier = Modifier.size(if (compact) 18.dp else 20.dp)
+                        )
+                        if (tab.hasBadgeDot && !active) {
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 2.dp, y = (-2).dp)
+                                    .clip(CircleShape)
+                                    .background(tab.badgeColor)
+                            )
+                        }
+                    }
+                    if (active && !compact) {
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = tab.label,
+                            color = NidanTokens.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

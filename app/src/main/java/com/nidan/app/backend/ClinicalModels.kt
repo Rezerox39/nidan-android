@@ -34,31 +34,38 @@ enum class AppAccent(val label: String, val colorHex: Long) {
 
 data class PatientInput(
     val caseNumber: Int = 105,
-    val ageValue: String = "4",
+    val ageValue: String = "",
     val ageIsMonths: Boolean = false,
-    val sex: String = "M",
+    val sex: String = "",
     val pregnant: Boolean = false,
     val weightKgManual: String = "",
     val weightIsEstimated: Boolean = true,
-    val tempF: String = "101.4",
-    val spo2: String = "97",
-    val hr: String = "112",
+    val tempF: String = "",
+    val spo2: String = "",
+    val hr: String = "",
     val bp: String = "",
     val allergiesLocalOnly: String = "",
     val language: String = "EN",
-    val transcript: String = "Fever for 3 days with dry cough and reduced oral intake."
+    val transcript: String = ""
 ) {
-    fun ageInt(): Int = ageValue.toIntOrNull()?.coerceAtLeast(0) ?: 4
+    fun ageIntOrNull(): Int? = ageValue.toIntOrNull()?.takeIf { it >= 0 }
+    fun ageInt(): Int = ageIntOrNull() ?: 0
     fun ageMonths(): Int = if (ageIsMonths) ageInt() else ageInt() * 12
-    fun ageLabel(): String = if (ageIsMonths) "${ageInt()}m" else "${ageInt()}y"
+    fun ageLabel(): String = ageIntOrNull()?.let { if (ageIsMonths) "${it}m" else "${it}y" } ?: "—"
+    fun ageSexChip(): String {
+        val a = ageLabel()
+        val s = sex.ifBlank { "—" }
+        return if (a == "—" && s == "—") "#$caseNumber" else "#$caseNumber · $a $s"
+    }
     fun ageGroupDescription(): String {
-        val months = ageMonths()
+        val a = ageIntOrNull() ?: return "patient (age unspecified)"
+        val months = if (ageIsMonths) a else a * 12
         return when {
-            months < 1 -> "neonate (${ageInt()} mo)"
+            months < 1 -> "neonate ($a mo)"
             months < 12 -> "infant ($months months old)"
-            months < 144 -> "${ageInt()}-year-old child"
-            months < 216 -> "${ageInt()}-year-old adolescent"
-            else -> "${ageInt()}-year-old adult"
+            months < 144 -> "$a-year-old child"
+            months < 216 -> "$a-year-old adolescent"
+            else -> "$a-year-old adult"
         }
     }
 
@@ -100,7 +107,8 @@ data class QuestionItem(
     val en: String,
     val mr: String = "",
     val asked: Boolean = false,
-    val answerNote: String = ""
+    val answerNote: String = "",
+    val triState: String = "UNKNOWN" // YES, NO, UNKNOWN
 )
 
 data class DifferentialItem(
