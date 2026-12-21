@@ -68,16 +68,17 @@ object QueryTemplateEngine {
             }
             NidanStage.DIAGNOSIS -> {
                 val answeredQuestions = workupResult?.questions
-                    ?.filter { it.asked || it.answerNote.isNotBlank() }
+                    ?.filter { it.triState != "UNKNOWN" || it.asked || it.answerNote.isNotBlank() }
                     ?.joinToString("; ") { q ->
-                        if (q.answerNote.isNotBlank()) "${q.en} => ${q.answerNote}" else "${q.en} (checked)"
+                        val ans = when {
+                            q.answerNote.isNotBlank() -> q.answerNote
+                            q.triState == "YES" -> "YES"
+                            q.triState == "NO" -> "NO"
+                            else -> "checked"
+                        }
+                        "${q.en} = $ans"
                     }.orEmpty()
-                val parts = mutableListOf<String>()
-                if (answeredQuestions.isNotBlank()) parts.add("Workup findings: $answeredQuestions")
-                if (intakeResult?.chiefComplaintSummary?.isNotBlank() == true) {
-                    parts.add("Triage: ${intakeResult.chiefComplaintSummary}")
-                }
-                parts.joinToString(". ")
+                if (answeredQuestions.isNotBlank()) "Follow-up answers: $answeredQuestions" else ""
             }
             NidanStage.TREATMENT_RX -> {
                 val parts = mutableListOf<String>()

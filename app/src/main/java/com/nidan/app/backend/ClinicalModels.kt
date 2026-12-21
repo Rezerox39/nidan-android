@@ -183,27 +183,24 @@ data class SearchTemplates(
 
     companion object {
         const val DEFAULT_INTAKE_TEMPLATE =
-            "Clinical intake triage for {patient}. Vitals: {vitals}. Abnormal flags: {flags}. Presentation: {transcript}. " +
-            "Respond concisely under these exact headings:\n" +
-            "SUMMARY:\nABNORMAL_FINDINGS:\nRED_FLAGS:\nHISTORY_FOCUS:"
+            "Fast triage for {patient}. Vitals: {vitals}. Case: {transcript}. " +
+            "Bullet list under headings:\nCAPTURED:\nMISSING:\nQUESTIONS_EN:\nQUESTIONS_MR:\nEXAM:\nPOCT_TESTS:\nLAB_TESTS:"
 
         const val DEFAULT_WORKUP_TEMPLATE =
-            "Clinical workup checklist for {patient}. Vitals: {vitals}. Presentation: {transcript}. {context}. " +
-            "Respond concisely under these exact headings:\n" +
-            "CAPTURED:\nMISSING:\nQUESTIONS_EN:\nQUESTIONS_MR:\nEXAM:\nPOCT_TESTS:\nLAB_TESTS:"
+            "For {patient} ({vitals}) presenting with {transcript}, list needed vitals/missing info and smart follow-up questions (EN + Marathi) plus exam and tests. " +
+            "Use exact headings:\nCAPTURED:\nMISSING:\nQUESTIONS_EN:\nQUESTIONS_MR:\nEXAM:\nPOCT_TESTS:\nLAB_TESTS:"
 
         const val DEFAULT_DIAGNOSIS_TEMPLATE =
-            "Differential diagnosis for {patient}. Vitals: {vitals}. Presentation: {transcript}. {context}. " +
-            "Respond concisely under these exact headings:\n" +
+            "Diagnosis for {patient} ({vitals}). Input: {transcript}. {context}. " +
+            "Give most probable diagnosis with ICD-10 and %, key differentiators, and ranked differentials. Exact headings:\n" +
             "PRIMARY_DX:\nICD10:\nPROBABILITY_PCT:\nDIFFERENTIATORS:\nDIFFERENTIALS:"
 
         const val DEFAULT_RX_TEMPLATE =
-            "Outpatient treatment plan for {primary_dx} ({icd10}) in {patient}, weight {weight_kg} kg. Vitals: {vitals}. {context}. " +
-            "Respond concisely under these exact headings:\n" +
-            "RED_FLAGS:\nSEVERITY_PCT:\nSEVERITY_LABEL:\nMEDICATIONS:\nPROCEDURES:\nFOLLOW_UP:\nFOOD_DOS:\nFOOD_DONTS:"
+            "Full OPD treatment + IPD procedure suggestions for {primary_dx} ({icd10}), {patient}, wt {weight_kg}kg, vitals {vitals}. {context}. " +
+            "Exact headings:\nRED_FLAGS:\nSEVERITY_PCT:\nSEVERITY_LABEL:\nMEDICATIONS:\nPROCEDURES:\nFOLLOW_UP:\nFOOD_DOS:\nFOOD_DONTS:"
 
         const val DEFAULT_FOLLOWUP_TEMPLATE =
-            "Clinical follow-up question regarding {primary_dx} ({icd10}) in {patient}: {question}. Provide concise practical guidance."
+            "Follow-up for {primary_dx} ({icd10}), {patient}: {question}. Be concise."
     }
 }
 

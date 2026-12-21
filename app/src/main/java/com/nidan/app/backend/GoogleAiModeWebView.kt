@@ -63,6 +63,9 @@ class GoogleAiModeWebViewHolder(
             displayZoomControls = false
             cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            // Speed up background Google AI Mode grabs by skipping image fetches
+            loadsImagesAutomatically = false
+            blockNetworkImage = true
             userAgentString =
                 "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         }
@@ -140,8 +143,23 @@ class GoogleAiModeWebViewHolder(
         pollCount = 0
         lastTextLen = 0
         stablePolls = 0
-        onStatusChange(stage, SearchStatus.QUEUED, "Searching ${stage.label}…", caseSeq)
+        webView?.settings?.apply {
+            loadsImagesAutomatically = false
+            blockNetworkImage = true
+        }
+        onStatusChange(stage, SearchStatus.QUEUED, "Fast search: ${stage.label}…", caseSeq)
         webView?.loadUrl(url)
+        // Start fast polling immediately instead of waiting solely for onPageFinished
+        if (autoGrabEnabled) {
+            startStabilityPolling(stage, caseSeq)
+        }
+    }
+
+    fun setVisibleBrowserMode(visible: Boolean) {
+        webView?.settings?.apply {
+            loadsImagesAutomatically = visible
+            blockNetworkImage = !visible
+        }
     }
 
     fun cancelInFlight() {
@@ -191,11 +209,19 @@ class GoogleAiModeWebViewHolder(
                 if (seq != activeCaseSeq) return
                 val view = webView ?: return
                 pollCount++
+                val elapsedMs = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
                 view.evaluateJavascript(EXTRACTION_JS) { rawJson ->
                     if (seq != activeCaseSeq) return@evaluateJavascript
                     val text = decodeJsString(rawJson)
                     val len = text.length
-                    if (len >= 120 && len == lastTextLen) {
+
+                    // Stream partial result immediately as soon as meaningful text renders
+                    if (len >= 70 && len > lastTextLen) {
+                        onResultExtracted(stage, view.url ?: activeUrl, text, elapsedMs, seq)
+                        onStatusChange(stage, SearchStatus.EXTRACTING, "Streaming (${len} chars · ${elapsedMs}ms)", seq)
+                    }
+
+                    if (len >= 100 && len == lastTextLen) {
                         stablePolls++
                     } else {
                         stablePolls = 0
@@ -203,34 +229,35 @@ class GoogleAiModeWebViewHolder(
                     lastTextLen = len
 
                     when {
-                        stablePolls >= 2 && len >= 120 -> {
+                        // Fast settle: 2 identical polls (0.7s) once >= 100 chars
+                        stablePolls >= 2 && len >= 100 -> {
                             stopPolling()
-                            val duration = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
-                            onResultExtracted(stage, view.url ?: activeUrl, text, duration, seq)
-                            onStatusChange(stage, SearchStatus.PARSED, "Auto-synced (${len} chars)", seq)
+                            onResultExtracted(stage, view.url ?: activeUrl, text, elapsedMs, seq)
+                            onStatusChange(stage, SearchStatus.PARSED, "Synced in ${"%.1f".format(elapsedMs / 1000.0)}s", seq)
                         }
-                        pollCount >= 16 -> {
+                        // Hard 4.6s target cap: finalize whatever we already have if >= 60 chars
+                        elapsedMs >= 4600L && len >= 60 -> {
                             stopPolling()
-                            if (len >= 80) {
-                                val duration = (System.currentTimeMillis() - jobStartedMs).coerceAtLeast(0L)
-                                onResultExtracted(stage, view.url ?: activeUrl, text, duration, seq)
-                                onStatusChange(stage, SearchStatus.PARSED, "Auto-synced (${len} chars)", seq)
-                            } else {
-                                onStatusChange(
-                                    stage,
-                                    SearchStatus.NEEDS_USER_ACTION,
-                                    "Could not auto-grab. Open Browser to inspect.",
-                                    seq
-                                )
-                            }
+                            onResultExtracted(stage, view.url ?: activeUrl, text, elapsedMs, seq)
+                            onStatusChange(stage, SearchStatus.PARSED, "Grabbed in ${"%.1f".format(elapsedMs / 1000.0)}s", seq)
                         }
-                        else -> handler.postDelayed(this, 1200L)
+                        // Extended safety timeout (~9s) if page was still blank
+                        pollCount >= 26 -> {
+                            stopPolling()
+                            onStatusChange(
+                                stage,
+                                SearchStatus.NEEDS_USER_ACTION,
+                                "Slow response — open Browser to inspect.",
+                                seq
+                            )
+                        }
+                        else -> handler.postDelayed(this, 350L)
                     }
                 }
             }
         }
         pollingRunnable = runnable
-        handler.postDelayed(runnable, 1500L)
+        handler.postDelayed(runnable, 350L)
     }
 
     fun stopPolling() {

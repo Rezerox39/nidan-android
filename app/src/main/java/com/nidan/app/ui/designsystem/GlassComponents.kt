@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -530,6 +532,205 @@ data class NidanTabItem(
     val badgeColor: Color = NidanTokens.Success
 )
 
+/**
+ * SwiftUI `GlassEffectContainer(spacing: ...)` equivalent for Jetpack Compose.
+ */
+@Composable
+fun LiquidGlassContainer(
+    modifier: Modifier = Modifier,
+    spacing: Dp = 12.dp,
+    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(spacing),
+        horizontalAlignment = horizontalAlignment,
+        content = content
+    )
+}
+
+/**
+ * SwiftUI `.glassEffect(.regular.tint(tint).interactive(), in: .capsule)` equivalent.
+ */
+@Composable
+fun LiquidGlassCapsule(
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    tintAlpha: Float = 0.14f,
+    interactive: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (interactive && pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f),
+        label = "glassCapsuleScale"
+    )
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (interactive && pressed) 0.34f else 0.18f,
+        label = "glassCapsuleGlow"
+    )
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = onClick
+        )
+    } else Modifier
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(14.dp, CircleShape, spotColor = tint.copy(alpha = glowAlpha), ambientColor = Color.Black.copy(alpha = 0.55f))
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.24f),
+                        tint.copy(alpha = tintAlpha + 0.06f),
+                        tint.copy(alpha = tintAlpha * 0.55f)
+                    )
+                )
+            )
+            .drawBehind {
+                // Glossy top-edge refraction highlight band
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.52f
+                    ),
+                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                )
+            }
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.48f),
+                        tint.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.12f)
+                    )
+                ),
+                shape = CircleShape
+            )
+            .then(clickMod)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        content = content
+    )
+}
+
+/**
+ * SwiftUI `Button(...) {}.buttonStyle(.glass)` equivalent.
+ */
+@Composable
+fun LiquidGlassButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    contentColor: Color = NidanTokens.TextPrimary,
+    tint: Color = Color.White,
+    height: Dp = 44.dp
+) {
+    LiquidGlassCapsule(
+        modifier = modifier.height(height),
+        tint = tint,
+        tintAlpha = 0.11f,
+        interactive = true,
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 16.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, color = contentColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/**
+ * SwiftUI `Button(...) {}.buttonStyle(.glassProminent)` equivalent.
+ */
+@Composable
+fun LiquidGlassProminentButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    tint: Color = NidanTokens.Accent,
+    contentColor: Color = Color.Black,
+    height: Dp = 44.dp,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = 500f),
+        label = "prominentScale"
+    )
+    Row(
+        modifier = modifier
+            .height(height)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(18.dp, CircleShape, spotColor = tint.copy(alpha = 0.45f), ambientColor = tint.copy(alpha = 0.25f))
+            .clip(CircleShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.42f),
+                        tint.copy(alpha = 0.96f),
+                        tint.copy(alpha = 0.86f)
+                    )
+                )
+            )
+            .drawBehind {
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.40f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.48f
+                    ),
+                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                )
+            }
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.72f), tint.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.14f))
+                ),
+                shape = CircleShape
+            )
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+        }
+        Text(text, color = contentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (trailingContent != null) {
+            Spacer(Modifier.width(6.dp))
+            trailingContent()
+        }
+    }
+}
+
 @Composable
 fun FloatingNavPill(
     tabs: List<NidanTabItem>,
@@ -552,16 +753,27 @@ fun FloatingNavPill(
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .height(pillHeight)
-            .shadow(16.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.65f))
+            .shadow(20.dp, CircleShape, spotColor = NidanTokens.Accent.copy(alpha = 0.16f), ambientColor = Color.Black.copy(alpha = 0.75f))
             .clip(CircleShape)
             .background(
-                Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.10f))
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.12f))
                 )
             )
+            .drawBehind {
+                // Liquid glass top refraction sheen
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.26f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.48f
+                    ),
+                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                )
+            }
             .border(
                 1.dp,
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.14f), NidanTokens.Accent.copy(alpha = 0.10f))),
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.46f), Color.White.copy(alpha = 0.18f), NidanTokens.Accent.copy(alpha = 0.18f))),
                 CircleShape
             )
             .pointerInput(tabs.size, selectedIndex) {
@@ -589,23 +801,27 @@ fun FloatingNavPill(
         tabs.forEachIndexed { idx, tab ->
             val active = idx == selectedIndex
             val scale by animateFloatAsState(
-                targetValue = if (active) 1.05f else 1f,
-                animationSpec = spring(dampingRatio = 0.8f, stiffness = 320f),
+                targetValue = if (active) 1.06f else 1f,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
                 label = "tabLensScale"
             )
             Box(
                 modifier = Modifier
-                    .weight(if (active) 1.45f else 1f)
-                    .height(if (compact) 42.dp else 48.dp)
+                    .weight(if (active) 1.48f else 1f)
+                    .height(if (compact) 42.dp else 50.dp)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                     }
                     .clip(CircleShape)
-                    .background(if (active) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                    .background(
+                        if (active) Brush.verticalGradient(
+                            listOf(NidanTokens.Accent.copy(alpha = 0.28f), NidanTokens.WarmAccent.copy(alpha = 0.14f))
+                        ) else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                    )
                     .border(
                         width = if (active) 1.dp else 0.dp,
-                        color = if (active) Color.White.copy(alpha = 0.28f) else Color.Transparent,
+                        color = if (active) Color.White.copy(alpha = 0.42f) else Color.Transparent,
                         shape = CircleShape
                     )
                     .clickable {
@@ -614,10 +830,7 @@ fun FloatingNavPill(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         Icon(
                             imageVector = tab.icon,

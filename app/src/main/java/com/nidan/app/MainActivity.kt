@@ -204,6 +204,7 @@ fun NidanApp() {
     }
 
     LaunchedEffect(autoGrab) { webViewHolder.autoGrabEnabled = autoGrab }
+    LaunchedEffect(showBrowserOverlay) { webViewHolder.setVisibleBrowserMode(showBrowserOverlay) }
     DisposableEffect(Unit) { onDispose { webViewHolder.stopPolling() } }
 
     fun launchQueryForStage(stage: NidanStage, customFollowUp: String = "", openBrowser: Boolean = false) {
@@ -542,15 +543,14 @@ fun NidanApp() {
             }
         }
 
-        // Bottom Morphing Action Dock (44dp) + Floating Liquid Glass Nav Pill (64dp / 54dp)
-        Column(
+        // Bottom Liquid Glass Action Panel + Floating Nav Pill (SwiftUI GlassEffectContainer style)
+        LiquidGlassContainer(
+            spacing = 10.dp,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .safeDrawingPadding()
-                .padding(bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(bottom = 12.dp)
         ) {
             val dockLabel = when (selectedTab) {
                 0 -> "Analyze & Workup"
@@ -559,45 +559,69 @@ fun NidanApp() {
                 3 -> "Copy Full Rx"
                 else -> "New Case"
             }
-            GlassCard(
-                tier = GlassTier.REGULAR,
-                radius = 50.dp,
-                borderAccent = true,
-                padding = PaddingValues(horizontal = 22.dp),
-                modifier = Modifier
-                    .height(NidanTokens.ActionDockHeight)
-                    .clickable {
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            ) {
+                // Secondary `.buttonStyle(.glass)` button
+                when (selectedTab) {
+                    0 -> LiquidGlassButton(
+                        text = "Clear",
+                        onClick = { patient = patient.copy(transcript = "") },
+                        height = 42.dp
+                    )
+                    1, 2, 3 -> LiquidGlassButton(
+                        text = "Re-run",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = {
+                            when (selectedTab) {
+                                1 -> triggerStage(NidanStage.WORKUP)
+                                2 -> triggerStage(NidanStage.DIAGNOSIS)
+                                else -> triggerStage(NidanStage.TREATMENT_RX)
+                            }
+                        },
+                        height = 42.dp
+                    )
+                    else -> {}
+                }
+
+                // Primary `.buttonStyle(.glassProminent)` button
+                LiquidGlassProminentButton(
+                    text = dockLabel,
+                    icon = if (selectedTab == 4) Icons.Rounded.Add else Icons.Rounded.AutoAwesome,
+                    height = 44.dp,
+                    onClick = {
                         when (selectedTab) {
                             0 -> {
-                                triggerStage(NidanStage.INTAKE_TRIAGE)
+                                // Step 1: modify 1st input → search vitals/missing & smart follow-up questions
+                                triggerStage(NidanStage.WORKUP)
                                 selectedTab = 1
                             }
                             1 -> {
+                                // Step 2: modify prev input + answered questions → probable Dx & differentials
                                 triggerStage(NidanStage.DIAGNOSIS)
                                 selectedTab = 2
                             }
                             2 -> {
+                                // Step 3: modify prev input + Dx → OPD treatment + IPD procedures + Do's/Don'ts
                                 triggerStage(NidanStage.TREATMENT_RX)
                                 selectedTab = 3
                             }
                             3 -> copyText("Full Rx", buildRxText())
                             else -> startNewCase()
                         }
-                    }
-            ) {
-                Row(modifier = Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Icon(
-                        if (selectedTab == 4) Icons.Rounded.Add else Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = NidanTokens.Accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(dockLabel, color = NidanTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    if (anyStageLoading) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(IntakeAutoExtractor.formatTimerSeconds(stageElapsedSec), style = NidanTokens.monoStyle(11.sp, color = NidanTokens.Accent))
-                    }
-                }
+                    },
+                    trailingContent = if (anyStageLoading) {
+                        {
+                            Text(
+                                IntakeAutoExtractor.formatTimerSeconds(stageElapsedSec),
+                                style = NidanTokens.monoStyle(11.sp, FontWeight.Bold, Color.Black.copy(alpha = 0.78f))
+                            )
+                        }
+                    } else null
+                )
             }
 
             FloatingNavPill(
@@ -1227,15 +1251,17 @@ private fun RxTab(
 
     if (rx.procedures.isNotEmpty() || rx.followUpTimeline.isNotEmpty()) {
         GlassCard(tier = GlassTier.STATIC) {
-            Text("Timeline", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("IPD Procedure Suggestions & Follow-Up", color = NidanTokens.Info, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
             rx.procedures.forEach { Text("● $it", color = NidanTokens.TextPrimary, fontSize = 12.sp) }
-            rx.followUpTimeline.forEach { Text("→ $it", color = NidanTokens.Info, fontSize = 12.sp) }
+            rx.followUpTimeline.forEach { Text("→ $it", color = NidanTokens.Accent, fontSize = 12.sp) }
         }
     }
 
     if (rx.foodDos.isNotEmpty() || rx.foodDonts.isNotEmpty()) {
         GlassCard(tier = GlassTier.STATIC) {
-            Text("Diet Advice", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("Do's & Don'ts", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
             rx.foodDos.forEach { Text("✓ $it", color = NidanTokens.Success, fontSize = 12.sp) }
             rx.foodDonts.forEach { Text("✕ $it", color = NidanTokens.Danger, fontSize = 12.sp) }
         }

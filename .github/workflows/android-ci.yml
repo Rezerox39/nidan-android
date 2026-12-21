@@ -31,26 +31,28 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug
 
       - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.3.0-liquid-glass-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.4.0-fast-glass-debug.apk
 
       - name: Upload NIDAN Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: nidan-debug-apk
-          path: nidan-v0.3.0-liquid-glass-debug.apk
+          path: nidan-v0.4.0-fast-glass-debug.apk
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0-liquid-glass
-          name: NIDAN v0.3.0 — Liquid Glass UI & Smart Auto-Fill
+          tag_name: v0.4.0-fast-glass
+          name: NIDAN v0.4.0 — Sub-5s Streaming & SwiftUI Liquid Glass Nav
           body: |
             ## What's New
-            - **5-Tier Liquid Glass Design System** (`Thin`, `Regular`, `Thick`, `Static`, `Danger`) with 3 drifting radial ambient orbs, tab parallax, film grain overlay, `Reduce Motion`, and `Reduce Transparency` toggles.
-            - **Signature Components**: `50dp` Glass Top Bar, `44dp` Morphing Action Dock, `64dp`/`54dp` drag-to-scrub Floating Liquid Glass Nav Pill with haptic ticks, `HeroTalkButton` with breathing glow + 3 pulse rings, `MeasurementScaleStrip` (`probability`/`severity`/`vital`), `GlassSwitch`, and `TriStateGlassSwitch`.
-            - **Smart Intake Auto-Extractor**: Automatically extracts age, sex, pregnancy, weight, temp (°F/°C), SpO2, HR, and BP from the first typed or dictated entry. **Unmentioned fields stay blank**.
-            - **Automatic Background AI Mode Grabbing** with `caseSeq` stale-stream cancellation, plus **Biometric Lock**, **3-Step Onboarding**, **Outbound Preview Bottom Sheet**, and 7-tap **Debug Console**.
-          files: nidan-v0.3.0-liquid-glass-debug.apk
+            - **SwiftUI-Inspired Liquid Glass Navigation Panel & Buttons**: `LiquidGlassContainer`, `LiquidGlassButton` (`.glass`), `LiquidGlassProminentButton` (`.glassProminent`), and `LiquidGlassCapsule` (`.glassEffect(.regular.tint(...).interactive(), in: .capsule)`) with glossy top refraction rims and spring press scale.
+            - **Simple 3-Step Chained Flow**:
+              1. `Analyze & Workup`: modifies 1st input → searches needed vitals/missing info + smart follow-up questions (EN + Marathi).
+              2. `Generate Diagnosis`: modifies previous input + Yes/No/notes answers → most probable diagnosis (ICD-10 & %) + ranked differentials.
+              3. `Plan Treatment`: modifies previous input + Dx → full **OPD treatment**, **IPD procedure suggestions underneath**, and **Do's & Don'ts**.
+            - **Sub-5s Background Search & Auto-Grab**: skips image loading during background grabs, polls every `350ms`, streams partial text immediately as it renders, settles in `0.7s`, and caps finalization at `4.6s`.
+          files: nidan-v0.4.0-fast-glass-debug.apk
           draft: false
           prerelease: false
         env:
