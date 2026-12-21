@@ -127,4 +127,32 @@ class AiBackendTest {
         assertTrue(rx.medications[0].spec.generic.contains("Paracetamol"))
         assertTrue(rx.medications[1].spec.allergyClass.contains("penicillin"))
     }
+
+    @Test
+    fun parseRxNeverInventsParacetamolWhenNoneReturned() {
+        val raw = "Monitor hydration closely and return immediately if vomiting persists."
+        val rx = AiModeResponseParser.parseRx(raw)
+        assertTrue(rx.medications.isEmpty())
+    }
+
+    @Test
+    fun parseRxHandlesNaturalHeadingsAndProseDrugs() {
+        val raw = """
+            OPD Treatment:
+            - Cefixime 200 mg twice daily for 5 days
+            - Salbutamol inhaler 2 puffs Q6H PRN wheeze
+            IPD Procedure Suggestions:
+            - Nebulization with salbutamol if SpO2 drops
+            Do's:
+            - Oral fluids
+            Don'ts:
+            - Cold beverages
+        """.trimIndent()
+        val rx = AiModeResponseParser.parseRx(raw)
+        assertEquals(2, rx.medications.size)
+        assertTrue(rx.medications[0].spec.generic.contains("Cefixime"))
+        assertEquals(1, rx.procedures.size)
+        assertEquals(1, rx.foodDos.size)
+        assertEquals(1, rx.foodDonts.size)
+    }
 }

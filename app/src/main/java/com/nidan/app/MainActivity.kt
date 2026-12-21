@@ -490,6 +490,14 @@ fun NidanApp() {
                                 }
                             )
                         },
+                        onUpdateQuestionAnswer = { qId, answer ->
+                            val cur = workupResult ?: return@WorkupTab
+                            workupResult = cur.copy(
+                                questions = cur.questions.map {
+                                    if (it.id == qId) it.copy(answerNote = answer, asked = answer.isNotBlank() || it.triState != "UNKNOWN") else it
+                                }
+                            )
+                        },
                         onCopyTests = {
                             val tests = (workupResult?.bedsidePoctTests.orEmpty() + workupResult?.labTests.orEmpty()).joinToString("\n• ")
                             if (tests.isNotBlank()) copyText("Tests", "• $tests")
@@ -1023,12 +1031,20 @@ private fun WorkupTab(
     checkedExams: MutableMap<String, Boolean>,
     checkedTests: MutableMap<String, Boolean>,
     onToggleQuestionTri: (String, TriState) -> Unit,
+    onUpdateQuestionAnswer: (String, String) -> Unit,
     onCopyTests: () -> Unit,
     onOpenBrowser: () -> Unit
 ) {
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedBorderColor = NidanTokens.Accent,
+        unfocusedBorderColor = Color.White.copy(alpha = 0.14f)
+    )
+
     GlassCard(tier = GlassTier.THIN) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Workup · Step 2/4", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("Clinical Workup", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(IntakeAutoExtractor.formatTimerSeconds(elapsedSec), style = NidanTokens.monoStyle(11.sp, color = NidanTokens.Accent))
                 StatusPill(status, Modifier.clickable(onClick = onOpenBrowser))
@@ -1054,67 +1070,116 @@ private fun WorkupTab(
             )
         }
     } else {
-        // Captured vs Missing 2-col
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            GlassCard(tier = GlassTier.STATIC, modifier = Modifier.weight(1f)) {
-                Text("Captured", color = NidanTokens.Success, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                workupResult.captured.forEach { Text("✓ $it", color = NidanTokens.TextPrimary, fontSize = 11.sp) }
-            }
-            GlassCard(tier = GlassTier.STATIC, modifier = Modifier.weight(1f)) {
-                Text("Missing", color = NidanTokens.Warning, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                workupResult.missing.forEach { Text("○ $it", color = NidanTokens.TextSecondary, fontSize = 11.sp) }
+        // Captured vs Missing 2-col cards
+        if (workupResult.captured.isNotEmpty() || workupResult.missing.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                GlassCard(tier = GlassTier.STATIC, modifier = Modifier.weight(1f)) {
+                    Text("Captured", color = NidanTokens.Success, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    if (workupResult.captured.isEmpty()) Text("—", color = NidanTokens.TextTertiary, fontSize = 11.sp)
+                    workupResult.captured.forEach { Text("• $it", color = NidanTokens.TextPrimary, fontSize = 11.sp) }
+                }
+                GlassCard(tier = GlassTier.STATIC, modifier = Modifier.weight(1f)) {
+                    Text("Needed / Missing", color = NidanTokens.Warning, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(4.dp))
+                    if (workupResult.missing.isEmpty()) Text("—", color = NidanTokens.TextTertiary, fontSize = 11.sp)
+                    workupResult.missing.forEach { Text("○ $it", color = NidanTokens.TextSecondary, fontSize = 11.sp) }
+                }
             }
         }
-        GlassCard(tier = GlassTier.STATIC) {
-            Text("Questions", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            workupResult.questions.forEach { q ->
-                val tri = TriState.entries.firstOrNull { it.name == q.triState } ?: TriState.UNKNOWN
+
+        // Smart Follow-Up Questions — Each question in its OWN neat card with inline Answer space!
+        Text(
+            "FOLLOW-UP QUESTIONS (${workupResult.questions.size})",
+            color = NidanTokens.TextTertiary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+        )
+        workupResult.questions.forEachIndexed { idx, q ->
+            val tri = TriState.entries.firstOrNull { it.name == q.triState } ?: TriState.UNKNOWN
+            GlassCard(tier = GlassTier.STATIC, padding = PaddingValues(12.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(q.en, color = NidanTokens.TextPrimary, fontSize = 12.sp)
-                        if (NidanTokens.ShowMarathi && q.mr.isNotBlank()) {
-                            Text(q.mr, color = NidanTokens.TextSecondary, fontSize = 11.sp)
+                    Row(modifier = Modifier.weight(1f).padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Q${idx + 1}",
+                            style = NidanTokens.monoStyle(10.sp, FontWeight.Bold, NidanTokens.Accent),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(NidanTokens.Accent.copy(alpha = 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                        Column {
+                            Text(q.en, color = NidanTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            if (NidanTokens.ShowMarathi && q.mr.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(q.mr, color = NidanTokens.TextSecondary, fontSize = 11.sp)
+                            }
                         }
                     }
                     TriStateGlassSwitch(state = tri, onStateChange = { onToggleQuestionTri(q.id, it) })
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = q.answerNote,
+                    onValueChange = { onUpdateQuestionAnswer(q.id, it) },
+                    placeholder = { Text("Answer / note (optional)…", color = NidanTokens.TextTertiary, fontSize = 11.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
+                    colors = fieldColors
+                )
             }
         }
+
         if (workupResult.examRequired.isNotEmpty()) {
             GlassCard(tier = GlassTier.STATIC) {
-                Text("Examination", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+                Text("Physical Examination", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(4.dp))
                 workupResult.examRequired.forEach { item ->
                     val ch = checkedExams[item] == true
-                    Row(Modifier.fillMaxWidth().clickable { checkedExams[item] = !ch }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { checkedExams[item] = !ch }.padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Checkbox(checked = ch, onCheckedChange = { checkedExams[item] = it })
                         Text(item, color = NidanTokens.TextPrimary, fontSize = 12.sp)
                     }
                 }
             }
         }
+
         if (workupResult.bedsidePoctTests.isNotEmpty() || workupResult.labTests.isNotEmpty()) {
             GlassCard(tier = GlassTier.STATIC) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Suggested Tests", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("Suggested Investigations", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     TextButton(onClick = onCopyTests) { Text("Copy Tests", color = NidanTokens.Accent, fontSize = 11.sp) }
                 }
-                workupResult.bedsidePoctTests.forEach { t ->
-                    val ch = checkedTests[t] == true
-                    Row(Modifier.fillMaxWidth().clickable { checkedTests[t] = !ch }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = ch, onCheckedChange = { checkedTests[t] = it })
-                        Text("POCT · $t", color = NidanTokens.Info, fontSize = 12.sp)
+                if (workupResult.bedsidePoctTests.isNotEmpty()) {
+                    Text("BEDSIDE / POCT", color = NidanTokens.Info, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                    workupResult.bedsidePoctTests.forEach { t ->
+                        val ch = checkedTests[t] == true
+                        Row(Modifier.fillMaxWidth().clickable { checkedTests[t] = !ch }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = ch, onCheckedChange = { checkedTests[t] = it })
+                            Text(t, color = NidanTokens.TextPrimary, fontSize = 12.sp)
+                        }
                     }
                 }
-                workupResult.labTests.forEach { t ->
-                    val ch = checkedTests[t] == true
-                    Row(Modifier.fillMaxWidth().clickable { checkedTests[t] = !ch }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = ch, onCheckedChange = { checkedTests[t] = it })
-                        Text("LAB · $t", color = NidanTokens.TextSecondary, fontSize = 12.sp)
+                if (workupResult.labTests.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("LAB / IMAGING", color = NidanTokens.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                    workupResult.labTests.forEach { t ->
+                        val ch = checkedTests[t] == true
+                        Row(Modifier.fillMaxWidth().clickable { checkedTests[t] = !ch }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = ch, onCheckedChange = { checkedTests[t] = it })
+                            Text(t, color = NidanTokens.TextSecondary, fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -1140,31 +1205,51 @@ private fun DiagnosisTab(
         }
         Spacer(Modifier.height(4.dp))
         Text(dx.primaryName, color = NidanTokens.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-        Text("${dx.probabilityPct}%", style = NidanTokens.monoStyle(60.sp, FontWeight.Light, NidanTokens.TextPrimary))
+        Text("${dx.probabilityPct}%", style = NidanTokens.monoStyle(58.sp, FontWeight.Light, NidanTokens.TextPrimary))
         MeasurementScaleStrip(value = dx.probabilityPct.toFloat(), min = 0f, max = 100f, mode = ScaleMode.PROBABILITY)
     }
 
     if (dx.differentiators.isNotEmpty()) {
         GlassCard(tier = GlassTier.STATIC) {
-            Text("Key Differentiators", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("Key Differentiators", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
-            dx.differentiators.forEach { Text("• $it", color = NidanTokens.TextSecondary, fontSize = 12.sp) }
+            dx.differentiators.forEach { Text("• $it", color = NidanTokens.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp)) }
         }
     }
 
     if (dx.differentials.isNotEmpty()) {
-        GlassCard(tier = GlassTier.STATIC) {
-            Text("Differentials", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            dx.differentials.forEach { item ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.name, color = NidanTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("${item.icd10} · ${item.probabilityPct}%", style = NidanTokens.monoStyle(11.sp, color = NidanTokens.TextSecondary))
+        Text(
+            "DIFFERENTIAL DIAGNOSES",
+            color = NidanTokens.TextTertiary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+        )
+        dx.differentials.forEachIndexed { idx, item ->
+            GlassCard(tier = GlassTier.STATIC, padding = PaddingValues(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                        Text(
+                            "#${idx + 2}",
+                            style = NidanTokens.monoStyle(10.sp, FontWeight.Bold, NidanTokens.TextSecondary),
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                        Column {
+                            Text(item.name, color = NidanTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                listOf(item.icd10, "${item.probabilityPct}%").filter { it.isNotBlank() }.joinToString(" · "),
+                                style = NidanTokens.monoStyle(11.sp, color = NidanTokens.Accent)
+                            )
+                        }
                     }
                     TextButton(onClick = { onPromoteDifferential(item) }) {
-                        Text("Promote", color = NidanTokens.Accent, fontSize = 11.sp)
+                        Text("Promote", color = NidanTokens.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
+                }
+                if (item.rationale.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(item.rationale, color = NidanTokens.TextSecondary, fontSize = 11.sp)
                 }
             }
         }
@@ -1175,7 +1260,7 @@ private fun DiagnosisTab(
             OutlinedTextField(
                 value = followUpInput,
                 onValueChange = onFollowUpChange,
-                placeholder = { Text("Follow-up question…", fontSize = 12.sp) },
+                placeholder = { Text("Ask a follow-up question…", fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 shape = CircleShape,
@@ -1185,10 +1270,18 @@ private fun DiagnosisTab(
                 onClick = onSendFollowUp,
                 modifier = Modifier.size(40.dp).clip(CircleShape).background(NidanTokens.Accent)
             ) {
-                Icon(Icons.Rounded.Send, contentDescription = "Ask", tint = Color.Black, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Send, contentDescription = "Send", tint = Color.Black, modifier = Modifier.size(18.dp))
             }
         }
-        dx.followUpInsights.forEach { Text("• $it", color = NidanTokens.TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
+        dx.followUpInsights.forEach { insight ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                insight,
+                color = NidanTokens.TextPrimary,
+                fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.05f)).padding(10.dp)
+            )
+        }
     }
 }
 
@@ -1214,49 +1307,98 @@ private fun RxTab(
 
     GlassCard(tier = if (hasBlock || rx.redFlags.isNotEmpty()) GlassTier.DANGER else GlassTier.STATIC) {
         Text(
-            if (hasBlock) "Allergy / Safety Block Active" else if (rx.redFlags.isNotEmpty()) "Red-Flag Alerts" else "Local Safety Active",
+            if (hasBlock) "Safety Alert · Medication Blocked" else if (rx.redFlags.isNotEmpty()) "Warning & Red Flags" else "Local Safety Verification Active",
             color = if (hasBlock || rx.redFlags.isNotEmpty()) NidanTokens.Danger else NidanTokens.Success,
             fontWeight = FontWeight.SemiBold, fontSize = 13.sp
         )
-        rx.redFlags.forEach { Text("• $it", color = NidanTokens.TextPrimary, fontSize = 12.sp) }
+        rx.redFlags.forEach { Text("• $it", color = NidanTokens.TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
     }
 
     GlassCard(tier = GlassTier.THICK) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Severity", color = NidanTokens.TextSecondary, fontSize = 12.sp)
+            Text("Clinical Severity", color = NidanTokens.TextSecondary, fontSize = 12.sp)
             Text(rx.severityLabel, style = NidanTokens.monoStyle(13.sp, FontWeight.SemiBold, NidanTokens.Accent))
         }
         MeasurementScaleStrip(value = rx.severityPct.toFloat(), min = 0f, max = 100f, mode = ScaleMode.SEVERITY)
     }
 
-    doseChecks.forEach { (draft, check) ->
-        GlassCard(tier = if (check.status == SafetyStatus.BLOCK) GlassTier.DANGER else GlassTier.STATIC) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (draft.useSubstitute && draft.substituteOption.isNotBlank()) draft.substituteOption else draft.spec.generic,
-                        color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold
-                    )
-                    Text("${draft.spec.form} · ${draft.frequencyText} · ${draft.durationText}", color = NidanTokens.TextSecondary, fontSize = 11.sp)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("UNVERIFIED", color = NidanTokens.Warning, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    if (patient.weightIsEstimated && resolvedWeightKg != null) {
-                        Text("EST WT", color = NidanTokens.Info, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+    if (rxResult != null && doseChecks.isEmpty()) {
+        GlassCard(tier = GlassTier.STATIC) {
+            Text("No structured medications extracted", color = NidanTokens.Warning, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (resolvedWeightKg != null && draft.spec.mgPerKg > 0) check.displayDose else "Enter weight / verify dose",
-                style = NidanTokens.monoStyle(18.sp, FontWeight.SemiBold, if (check.status == SafetyStatus.BLOCK) NidanTokens.Danger else NidanTokens.TextPrimary)
+                rxResult.rawAnswer.take(700).ifBlank { "Open Clinical Browser to inspect the full treatment plan." },
+                color = NidanTokens.TextSecondary,
+                fontSize = 12.sp
             )
-            Text(check.reason, color = NidanTokens.TextSecondary, fontSize = 11.sp)
-            if (draft.substituteOption.isNotBlank()) {
+        }
+    } else if (doseChecks.isNotEmpty()) {
+        Text(
+            "OPD MEDICATIONS (${doseChecks.size})",
+            color = NidanTokens.TextTertiary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+        )
+        doseChecks.forEach { (draft, check) ->
+            GlassCard(tier = if (check.status == SafetyStatus.BLOCK) GlassTier.DANGER else GlassTier.STATIC) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            if (draft.useSubstitute && draft.substituteOption.isNotBlank()) draft.substituteOption else draft.spec.generic,
+                            color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(draft.spec.form, color = NidanTokens.TextSecondary, fontSize = 11.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            "UNVERIFIED",
+                            color = NidanTokens.Warning,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(NidanTokens.Warning.copy(alpha = 0.14f)).padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                        if (patient.weightIsEstimated && resolvedWeightKg != null && draft.spec.mgPerKg > 0) {
+                            Text(
+                                "EST WT",
+                                color = NidanTokens.Info,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(NidanTokens.Info.copy(alpha = 0.14f)).padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("In stock at my store", color = NidanTokens.TextSecondary, fontSize = 11.sp)
-                    GlassSwitch(checked = draft.useSubstitute, onCheckedChange = { onToggleSubstitute(draft.spec.id) })
+                Text(
+                    if (resolvedWeightKg != null && draft.spec.mgPerKg > 0) check.displayDose else "Verify dose clinically",
+                    style = NidanTokens.monoStyle(17.sp, FontWeight.SemiBold, if (check.status == SafetyStatus.BLOCK) NidanTokens.Danger else NidanTokens.Accent)
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        draft.frequencyText,
+                        color = NidanTokens.TextPrimary, fontSize = 10.sp,
+                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                    Text(
+                        draft.durationText,
+                        color = NidanTokens.TextPrimary, fontSize = 10.sp,
+                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                if (draft.spec.mgPerKg > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(check.reason, color = NidanTokens.TextTertiary, fontSize = 10.sp)
+                }
+                if (draft.substituteOption.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Use local substitute", color = NidanTokens.TextSecondary, fontSize = 11.sp)
+                        GlassSwitch(checked = draft.useSubstitute, onCheckedChange = { onToggleSubstitute(draft.spec.id) })
+                    }
                 }
             }
         }
@@ -1264,19 +1406,36 @@ private fun RxTab(
 
     if (rx.procedures.isNotEmpty() || rx.followUpTimeline.isNotEmpty()) {
         GlassCard(tier = GlassTier.STATIC) {
-            Text("IPD Procedure Suggestions & Follow-Up", color = NidanTokens.Info, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Spacer(Modifier.height(4.dp))
-            rx.procedures.forEach { Text("● $it", color = NidanTokens.TextPrimary, fontSize = 12.sp) }
-            rx.followUpTimeline.forEach { Text("→ $it", color = NidanTokens.Accent, fontSize = 12.sp) }
+            if (rx.procedures.isNotEmpty()) {
+                Text("IPD Procedure Suggestions", color = NidanTokens.Info, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(4.dp))
+                rx.procedures.forEach { Text("• $it", color = NidanTokens.TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp)) }
+            }
+            if (rx.followUpTimeline.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Follow-Up & Monitoring", color = NidanTokens.Accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Spacer(Modifier.height(4.dp))
+                rx.followUpTimeline.forEachIndexed { idx, step ->
+                    Text("${idx + 1}. $step", color = NidanTokens.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
+                }
+            }
         }
     }
 
     if (rx.foodDos.isNotEmpty() || rx.foodDonts.isNotEmpty()) {
-        GlassCard(tier = GlassTier.STATIC) {
-            Text("Do's & Don'ts", color = NidanTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Spacer(Modifier.height(4.dp))
-            rx.foodDos.forEach { Text("✓ $it", color = NidanTokens.Success, fontSize = 12.sp) }
-            rx.foodDonts.forEach { Text("✕ $it", color = NidanTokens.Danger, fontSize = 12.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            GlassCard(tier = GlassTier.STATIC, modifier = Modifier.weight(1f)) {
+                Text("Do's", color = NidanTokens.Success, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Spacer(Modifier.height(4.dp))
+                if (rx.foodDos.isEmpty()) Text("—", color = NidanTokens.TextTertiary, fontSize = 11.sp)
+                rx.foodDos.forEach { Text("✓ $it", color = NidanTokens.TextPrimary, fontSize = 11.sp, modifier = Modifier.padding(vertical = 1.dp)) }
+            }
+            GlassCard(tier = GlassTier.STATIC, modifier = Modifier.weight(1f)) {
+                Text("Don'ts", color = NidanTokens.Danger, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Spacer(Modifier.height(4.dp))
+                if (rx.foodDonts.isEmpty()) Text("—", color = NidanTokens.TextTertiary, fontSize = 11.sp)
+                rx.foodDonts.forEach { Text("✕ $it", color = NidanTokens.TextPrimary, fontSize = 11.sp, modifier = Modifier.padding(vertical = 1.dp)) }
+            }
         }
     }
 

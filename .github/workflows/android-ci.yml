@@ -31,30 +31,27 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug
 
       - name: Rename APK for Release
-        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.5.0-polished-glass-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk nidan-v0.6.0-card-layout-debug.apk
 
       - name: Upload NIDAN Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: nidan-debug-apk
-          path: nidan-v0.5.0-polished-glass-debug.apk
+          path: nidan-v0.6.0-card-layout-debug.apk
 
       - name: Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.5.0-polished-glass
-          name: NIDAN v0.5.0 — Fixed Stage Grabbing, Refined Glass & Clinical Copy
+          tag_name: v0.6.0-card-layout
+          name: NIDAN v0.6.0 — Real Rx Parsing & Systematic Card Layout
           body: |
-            ## What's Fixed & Improved
-            - **Fixed Wrong Text on Diagnosis & Rx Pages**:
-              - Clears stale DOM before loading each new stage's query and never polls until `onPageStarted` fires for the NEW URL.
-              - Rejects duplicate text identical to the previous stage's captured output.
-              - Strips Google header, navigation tabs, search box, and footer boilerplate before extracting and parsing.
-            - **Refined Optical Liquid Glass**:
-              - Replaced milky white plastic gradients with dark smoked-crystal glass (`rgba(28,28,34,0.83)` → `rgba(16,16,20,0.88)`), razor-thin `0.75dp` specular rims, and real API 31+ `Modifier.blur(56.dp)` ambient orb diffusion.
-            - **Clinical Language Polish**:
-              - Updated status chips, buttons, placeholders, and messages throughout the app (`Analyzing`, `Refining`, `Complete`, `Clinical Browser`, `Capture`, `Initial Assessment`).
-          files: nidan-v0.5.0-polished-glass-debug.apk
+            ## What's Fixed & Upgraded
+            - **Fixed Hardcoded Paracetamol Bug**: Removed the silent Paracetamol fallback. Added natural Google AI Mode heading synonyms (`OPD Treatment`, `Drug Therapy`, `First-Line`, `IPD Procedures`, `Do's`, `Don'ts`, etc.), expanded local drug recognition (amoxicillin-clavulanate, cefixime, azithromycin, ibuprofen, metronidazole, cetirizine, ondansetron, paracetamol), and preserved verbatim AI Mode medication lines when no local spec matches.
+            - **Neat, Systematic Card Layout**:
+              - **Workup**: Every follow-up question now lives in its own `Q1`/`Q2`/`Q3` card with bilingual text, `Yes / ? / No` switch, and a dedicated inline **Answer / note** text field that chains into Diagnosis.
+              - **Diagnosis**: Individual ranked `#2`, `#3` differential cards with ICD-10 badge, rationale, and `Promote` action.
+              - **Rx / Treatment**: Structured per-drug cards (badges, dose, frequency/duration chips, local safety check-trail), dedicated IPD Procedure Suggestions & numbered Follow-Up card, and side-by-side **Do's / Don'ts** cards.
+          files: nidan-v0.6.0-card-layout-debug.apk
           draft: false
           prerelease: false
         env:
